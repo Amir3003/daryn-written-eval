@@ -1,0 +1,866 @@
+<!DOCTYPE html>
+<html lang="ru" style="color-scheme: only light;">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="only light">
+<title>Daryn.online AI Evaluator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+  tailwind.config = {
+    theme: { extend: { fontFamily: {
+      heading: ['"Plus Jakarta Sans"', 'sans-serif'],
+      sans: ['Inter', 'system-ui', 'sans-serif'],
+      mono: ['"JetBrains Mono"', 'monospace']
+    } } }
+  };
+</script>
+<script src="https://unpkg.com/lucide@0.294.0/dist/umd/lucide.min.js"></script>
+<style>
+  html, body { color-scheme: only light; background-color: #F8FAFC; color: #0F172A; }
+  body { font-family: Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+  h1, h2, h3, .font-heading { font-family: "Plus Jakarta Sans", sans-serif; }
+
+  /* Custom scrollbars */
+  * { scrollbar-width: thin; scrollbar-color: #CBD5E1 transparent; }
+  *::-webkit-scrollbar { width: 6px; height: 6px; }
+  *::-webkit-scrollbar-track { background: transparent; }
+  *::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 9999px; }
+
+  /* Background accent */
+  .bg-glow { background:
+    radial-gradient(900px 400px at 85% -10%, rgba(99,102,241,.10), transparent 60%),
+    radial-gradient(700px 360px at -5% 10%, rgba(16,185,129,.07), transparent 60%); }
+
+  /* Pulse dot */
+  @keyframes ping-soft { 0% { transform: scale(1); opacity: .7 } 80%,100% { transform: scale(2.6); opacity: 0 } }
+  .pulse-dot { position: relative; width: 8px; height: 8px; border-radius: 9999px; background: #10B981; }
+  .pulse-dot::after { content: ""; position: absolute; inset: 0; border-radius: 9999px; background: #10B981; animation: ping-soft 1.8s ease-out infinite; }
+
+  /* Entrance animations */
+  @keyframes fade-up { from { opacity: 0; transform: translateY(12px) } to { opacity: 1; transform: none } }
+  @keyframes fade-in { from { opacity: 0 } to { opacity: 1 } }
+  .fade-up { opacity: 0; animation: fade-up .5s cubic-bezier(.2,.7,.2,1) forwards; }
+  .fade-in { animation: fade-in .3s ease forwards; }
+
+  /* Loading */
+  @keyframes shimmer { 0% { background-position: -400px 0 } 100% { background-position: 400px 0 } }
+  .skeleton { background: linear-gradient(90deg, #F1F5F9 25%, #E2E8F0 37%, #F1F5F9 63%); background-size: 800px 100%; animation: shimmer 1.4s linear infinite; border-radius: 8px; }
+  @keyframes spin { to { transform: rotate(360deg) } }
+  .spin { animation: spin 1s linear infinite; }
+  @keyframes scan { 0% { transform: translateY(-100%) } 100% { transform: translateY(400%) } }
+  .scan-line { position: absolute; left: 0; right: 0; height: 28%; background: linear-gradient(to bottom, transparent, rgba(99,102,241,.16), transparent); animation: scan 2s ease-in-out infinite; }
+
+  /* Progress bars */
+  .bar-fill { transition: width 1s cubic-bezier(.2,.7,.2,1); }
+  .bar-fill-fast { transition: width .35s cubic-bezier(.2,.7,.2,1), background-color .3s; }
+  .ring-fill { transition: stroke-dashoffset 1s cubic-bezier(.2,.7,.2,1), stroke .3s; }
+
+  /* Error highlights + CSS tooltips */
+  .tip { position: relative; cursor: pointer; border-radius: 4px; padding: 0 2px; margin: 0 -2px; outline: none; transition: background-color .15s; }
+  .tip::after {
+    content: attr(data-tip); position: absolute; left: 50%; bottom: calc(100% + 10px);
+    transform: translateX(calc(-50% + var(--tx, 0px))) translateY(4px);
+    width: max-content; max-width: 240px; white-space: pre-line; text-align: left; text-decoration: none;
+    background: #0F172A; color: #fff; font: 500 12px/1.45 Inter, sans-serif; padding: 8px 11px; border-radius: 10px;
+    box-shadow: 0 10px 24px -6px rgba(15,23,42,.35); opacity: 0; pointer-events: none; transition: opacity .15s, transform .15s; z-index: 40;
+  }
+  .tip::before {
+    content: ""; position: absolute; left: 50%; bottom: calc(100% + 4px); width: 10px; height: 10px; background: #0F172A;
+    transform: translateX(-50%) rotate(45deg) translateY(4px); opacity: 0; pointer-events: none; transition: opacity .15s, transform .15s; z-index: 39;
+  }
+  .tip:hover::after, .tip:focus::after { opacity: 1; transform: translateX(calc(-50% + var(--tx, 0px))) translateY(0); }
+  .tip:hover::before, .tip:focus::before { opacity: 1; transform: translateX(-50%) rotate(45deg) translateY(0); }
+
+  /* Teacher / student mode */
+  body[data-teacher="off"] .teacher-only { display: none !important; }
+  body[data-teacher="on"] .student-only { display: none !important; }
+
+  /* Toast */
+  @keyframes toast-in { from { opacity: 0; transform: translateY(16px) scale(.97) } to { opacity: 1; transform: none } }
+  @keyframes toast-out { to { opacity: 0; transform: translateY(8px) scale(.97) } }
+  .toast-in { animation: toast-in .35s cubic-bezier(.2,.8,.2,1) forwards; }
+  .toast-out { animation: toast-out .25s ease forwards; }
+
+  /* JSON highlight (light theme) */
+  .j-key { color: #4338CA; } .j-str { color: #047857; } .j-num { color: #B45309; } .j-bool { color: #BE123C; } .j-null { color: #64748B; }
+
+  textarea { color-scheme: only light; }
+  button { -webkit-tap-highlight-color: transparent; }
+  .focus-ring:focus-visible { outline: 2px solid #6366F1; outline-offset: 2px; }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+  }
+</style>
+</head>
+<body class="bg-glow min-h-screen text-slate-900" data-teacher="on">
+
+<!-- ============ HEADER ============ -->
+<header class="sticky top-0 z-30 border-b border-slate-200 bg-white/85 backdrop-blur">
+  <div class="mx-auto flex max-w-[1400px] flex-wrap items-center justify-between gap-x-6 gap-y-3 px-4 py-3 sm:px-6">
+    <div class="flex items-center gap-3">
+      <div class="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white shadow-md">
+        <i data-lucide="graduation-cap" class="h-5 w-5"></i>
+      </div>
+      <div class="leading-tight">
+        <div class="font-heading text-[17px] font-extrabold tracking-tight text-slate-800">Daryn.online <span class="text-indigo-600">AI Evaluator</span></div>
+        <div class="text-xs text-slate-500">Автопроверка письменных работ · KZ / RU</div>
+      </div>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-3">
+      <div class="flex items-center gap-2.5 rounded-full border border-emerald-200 bg-emerald-50 px-3.5 py-1.5 text-xs font-semibold text-emerald-700">
+        <span class="pulse-dot"></span>
+        Bilingual Engine: KZ/RU Active
+      </div>
+
+      <button id="teacherToggle" type="button" role="switch" aria-checked="true"
+        class="focus-ring group flex items-center gap-3 rounded-full border border-slate-200 bg-white py-1.5 pl-3.5 pr-2 shadow-sm transition hover:shadow-md">
+        <span class="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+          <i data-lucide="user-cog" class="h-4 w-4 text-indigo-600"></i>
+          Teacher Mode (RLHF)
+        </span>
+        <span id="toggleTrack" class="relative inline-flex h-6 w-11 items-center rounded-full bg-indigo-600 transition-colors">
+          <span id="toggleKnob" class="absolute left-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform"></span>
+        </span>
+      </button>
+    </div>
+  </div>
+</header>
+
+<main class="mx-auto grid max-w-[1400px] grid-cols-1 gap-6 px-4 py-6 sm:px-6 lg:grid-cols-12">
+
+  <!-- ============ LEFT COLUMN ============ -->
+  <section class="min-w-0 space-y-5 lg:col-span-5">
+
+    <!-- Exam track -->
+    <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+      <div class="mb-3 flex items-center justify-between">
+        <h2 class="flex items-center gap-2 font-heading text-sm font-bold text-slate-800">
+          <span class="flex h-6 w-6 items-center justify-center rounded-lg bg-indigo-50 text-xs text-indigo-600">1</span>
+          Формат экзамена
+        </h2>
+        <span class="text-xs text-slate-400">Рубрика подбирается автоматически</span>
+      </div>
+      <div id="tracks" role="radiogroup" aria-label="Формат экзамена" class="grid gap-2.5 sm:grid-cols-3 lg:grid-cols-1"></div>
+
+      <div id="trackInfo" class="mt-3 rounded-xl border border-slate-100 bg-slate-50 p-3.5"></div>
+    </div>
+
+    <!-- Text input -->
+    <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+      <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h2 class="flex items-center gap-2 font-heading text-sm font-bold text-slate-800">
+          <span class="flex h-6 w-6 items-center justify-center rounded-lg bg-indigo-50 text-xs text-indigo-600">2</span>
+          Работа ученика
+        </h2>
+        <div class="flex items-center gap-2">
+          <button type="button" id="loadKz" class="focus-ring flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-sm transition hover:border-indigo-300 hover:text-indigo-700 hover:shadow-md">
+            <span class="rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-bold text-sky-700">KZ</span> Load KZ Sample
+          </button>
+          <button type="button" id="loadRu" class="focus-ring flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-sm transition hover:border-indigo-300 hover:text-indigo-700 hover:shadow-md">
+            <span class="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-700">RU</span> Load RU Sample
+          </button>
+        </div>
+      </div>
+
+      <div class="relative">
+        <textarea id="essay" spellcheck="false"
+          class="focus-ring min-h-[300px] w-full resize-y rounded-xl border border-slate-200 bg-slate-50/60 p-4 text-[15px] leading-relaxed text-slate-800 shadow-inner transition placeholder:text-slate-400 focus:border-indigo-400 focus:bg-white focus:outline-none focus:ring-4 focus:ring-indigo-100"
+          placeholder="Вставьте текст работы на казахском или русском языке — или загрузите пример кнопками выше…"></textarea>
+      </div>
+
+      <div class="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+        <div class="flex items-center gap-2">
+          <span id="langBadge" class="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-1 font-semibold text-slate-500">
+            <i data-lucide="languages" class="h-3.5 w-3.5"></i> Язык: ожидание текста
+          </span>
+        </div>
+        <div class="flex items-center gap-3">
+          <span id="counter" class="font-medium tabular-nums">0 слов · 0 символов</span>
+          <button type="button" id="clearBtn" class="focus-ring flex items-center gap-1 rounded-lg px-2 py-1 font-semibold text-slate-500 transition hover:bg-slate-100 hover:text-slate-800">
+            <i data-lucide="eraser" class="h-3.5 w-3.5"></i> Очистить
+          </button>
+        </div>
+      </div>
+
+      <button id="evalBtn" type="button"
+        class="focus-ring group mt-4 flex w-full items-center justify-center gap-2.5 rounded-2xl bg-gradient-to-r from-indigo-600 to-violet-600 px-6 py-4 font-heading text-base font-bold text-white shadow-md transition hover:shadow-lg hover:brightness-110 active:scale-[.99] disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:brightness-100">
+        <i data-lucide="sparkles" class="h-5 w-5 transition group-hover:rotate-12"></i>
+        <span id="evalLabel">Проверить работу (AI Evaluate)</span>
+      </button>
+    </div>
+  </section>
+
+  <!-- ============ RIGHT COLUMN ============ -->
+  <section class="relative min-w-0 lg:col-span-7">
+    <div id="rightCol" class="relative min-h-[640px]">
+
+      <!-- Empty state -->
+      <div id="emptyState" class="flex min-h-[640px] flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-200 bg-white/60 p-8 text-center">
+        <div class="mb-5 flex h-16 w-16 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600 shadow-sm">
+          <i data-lucide="scan-search" class="h-8 w-8"></i>
+        </div>
+        <h3 class="font-heading text-xl font-bold text-slate-800">Результат проверки появится здесь</h3>
+        <p class="mt-2 max-w-md text-sm text-slate-500">Загрузите пример или вставьте работу ученика и нажмите «Проверить работу». AI оценит текст по 5 критериям рубрики и подсветит ошибки.</p>
+        <div class="mt-7 grid w-full max-w-lg gap-3 text-left sm:grid-cols-3">
+          <div class="rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm"><i data-lucide="shield-check" class="mb-2 h-5 w-5 text-emerald-500"></i><div class="text-xs font-semibold text-slate-800">Антиплагиат и AI-детекция</div><div class="mt-0.5 text-[11px] text-slate-500">Оригинальность и риск генерации</div></div>
+          <div class="rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm"><i data-lucide="list-checks" class="mb-2 h-5 w-5 text-indigo-600"></i><div class="text-xs font-semibold text-slate-800">Рубрика из 5 критериев</div><div class="mt-0.5 text-[11px] text-slate-500">С ручной корректировкой баллов</div></div>
+          <div class="rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm"><i data-lucide="highlighter" class="mb-2 h-5 w-5 text-rose-500"></i><div class="text-xs font-semibold text-slate-800">Подсветка ошибок</div><div class="mt-0.5 text-[11px] text-slate-500">Орфография, грамматика, стиль</div></div>
+        </div>
+      </div>
+
+      <!-- Results -->
+      <div id="results" class="hidden"></div>
+
+      <!-- Loading overlay -->
+      <div id="loading" class="absolute inset-0 z-20 hidden overflow-hidden rounded-2xl border border-indigo-100 bg-white/95 p-6 shadow-md backdrop-blur-sm sm:p-10">
+        <div class="scan-line"></div>
+        <div class="relative mx-auto flex h-full max-w-md flex-col justify-center">
+          <div class="mx-auto mb-6 flex h-16 w-16 items-center justify-center rounded-2xl bg-indigo-600 text-white shadow-lg">
+            <i data-lucide="brain-circuit" class="h-8 w-8"></i>
+          </div>
+          <h3 class="text-center font-heading text-xl font-bold text-slate-800">AI анализирует работу</h3>
+          <p class="mb-7 mt-1 text-center text-sm text-slate-500">Обычно это занимает несколько секунд</p>
+          <ol id="steps" class="space-y-3"></ol>
+          <div class="mt-7 h-2 overflow-hidden rounded-full bg-slate-100">
+            <div id="loadBar" class="h-full w-0 rounded-full bg-gradient-to-r from-indigo-500 to-violet-500" style="transition: width .5s ease"></div>
+          </div>
+          <div class="mt-7 space-y-2.5 opacity-70">
+            <div class="skeleton h-3 w-full"></div><div class="skeleton h-3 w-11/12"></div><div class="skeleton h-3 w-8/12"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="mx-auto max-w-[1400px] px-4 pb-8 pt-2 text-center text-xs text-slate-400 sm:px-6">
+  Демонстрационный прототип: оценки и метрики формируются mock-логикой бэкенда · Daryn.online AI Evaluator MVP
+</footer>
+
+<!-- Toast container -->
+<div id="toasts" class="pointer-events-none fixed bottom-5 right-5 z-50 flex w-[calc(100%-2.5rem)] max-w-sm flex-col gap-2"></div>
+
+<script>
+/* ===================================================================
+   Data & state
+   =================================================================== */
+const SAMPLES = {
+  ru: "Проблема экологии в наше время очень важна. Заводы выбарасывают много вредных веществ в атмосферу. Я считаю что мы должны береч нашу природу.",
+  kz: "Қазіргі таңда экология мәселесі өте маңызды. Зауыттар ауаға көптеген зиянды заттарды шығарадды. Менің оймша біз табиғатты қорғауымыз керек."
+};
+
+const TRACKS = [
+  { id: 'ent_essay', title: 'ЕНТ', sub: 'Эссе / Аргументация', icon: 'landmark',
+    desc: 'Тезис → аргументы → вывод. Максимальный вес у аргументации и логики изложения.' },
+  { id: 'nis_bil_creative', title: 'НИШ / БИЛ', sub: 'Творческое письмо', icon: 'feather',
+    desc: 'Оригинальность идеи, образность языка и богатство лексики.' },
+  { id: 'open_question', title: 'Открытый вопрос', sub: 'Развёрнутый ответ', icon: 'help-circle',
+    desc: 'Точность ответа по существу вопроса и краткость формулировок.' }
+];
+
+const CRITERIA_NAMES = ['Соответствие теме', 'Структура и логика', 'Аргументация', 'Грамотность', 'Лексика'];
+const CRITERIA_ICONS = ['target', 'git-branch', 'scale', 'spell-check', 'book-open'];
+
+const ERR_STYLE = {
+  spelling:    { cls: 'bg-rose-100 text-rose-800 decoration-rose-500', chip: 'bg-rose-50 text-rose-700 ring-rose-200' },
+  grammar:     { cls: 'bg-rose-100 text-rose-800 decoration-rose-500', chip: 'bg-rose-50 text-rose-700 ring-rose-200' },
+  punctuation: { cls: 'bg-amber-100 text-amber-900 decoration-amber-500', chip: 'bg-amber-50 text-amber-700 ring-amber-200' },
+  style:       { cls: 'bg-indigo-100 text-indigo-800 decoration-indigo-400', chip: 'bg-indigo-50 text-indigo-700 ring-indigo-200' }
+};
+
+const KZ_RE = /[әғқңөұүһі]/i;
+
+const state = {
+  track: 'ent_essay', loading: false, teacher: true, tab: 'eval',
+  text: '', data: null, scores: [], aiScores: [], saved: false, datasetCount: 0, feedbackRecord: null
+};
+
+const $ = (s, r = document) => r.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const icons = () => window.lucide && lucide.createIcons();
+
+/* ===================================================================
+   Header: teacher mode
+   =================================================================== */
+function setTeacher(on) {
+  state.teacher = on;
+  document.body.dataset.teacher = on ? 'on' : 'off';
+  const t = $('#teacherToggle');
+  t.setAttribute('aria-checked', on);
+  $('#toggleTrack').className = 'relative inline-flex h-6 w-11 items-center rounded-full transition-colors ' + (on ? 'bg-indigo-600' : 'bg-slate-300');
+  $('#toggleKnob').style.transform = on ? 'translateX(20px)' : 'translateX(0)';
+  toast(on ? 'Режим преподавателя включён: доступна корректировка баллов' : 'Режим ученика: оценка доступна только для просмотра', 'info');
+}
+$('#toggleTrack').className = 'relative inline-flex h-6 w-11 items-center rounded-full bg-indigo-600 transition-colors';
+$('#toggleKnob').style.transform = 'translateX(20px)';
+$('#teacherToggle').addEventListener('click', () => setTeacher(!state.teacher));
+
+/* ===================================================================
+   Left column: tracks, text input
+   =================================================================== */
+function renderTracks() {
+  $('#tracks').innerHTML = TRACKS.map(t => {
+    const on = t.id === state.track;
+    return `<button type="button" role="radio" aria-checked="${on}" data-track="${t.id}"
+      class="focus-ring group relative flex items-center gap-3 rounded-xl border p-3 text-left shadow-sm transition hover:shadow-md ${on ? 'border-indigo-500 bg-indigo-50/60 ring-2 ring-indigo-200' : 'border-slate-200 bg-white hover:border-indigo-300'}">
+      <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${on ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-500 group-hover:text-indigo-600'} transition">
+        <i data-lucide="${t.icon}" class="h-[18px] w-[18px]"></i></span>
+      <span class="min-w-0 leading-tight">
+        <span class="block font-heading text-sm font-bold ${on ? 'text-indigo-700' : 'text-slate-800'}">${t.title}</span>
+        <span class="block truncate text-[11px] text-slate-500">${t.sub}</span></span>
+      <span class="absolute right-2.5 top-2.5 flex h-4 w-4 items-center justify-center rounded-full border ${on ? 'border-indigo-600 bg-indigo-600' : 'border-slate-300 bg-white'}">
+        ${on ? '<span class="h-1.5 w-1.5 rounded-full bg-white"></span>' : ''}</span>
+    </button>`;
+  }).join('');
+  const t = TRACKS.find(x => x.id === state.track);
+  $('#trackInfo').innerHTML = `
+    <div class="mb-2 flex items-center justify-between">
+      <div class="text-xs font-bold text-slate-700">Рубрика оценивания · 5 критериев × 10 = 50 баллов</div>
+    </div>
+    <p class="mb-2.5 text-xs text-slate-500">${t.desc}</p>
+    <div class="flex flex-wrap gap-1.5">${CRITERIA_NAMES.map((n, i) => `
+      <span class="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 ring-1 ring-slate-200">
+        <i data-lucide="${CRITERIA_ICONS[i]}" class="h-3 w-3 text-indigo-500"></i>${n}</span>`).join('')}</div>`;
+  icons();
+}
+$('#tracks').addEventListener('click', e => {
+  const b = e.target.closest('[data-track]'); if (!b) return;
+  state.track = b.dataset.track; renderTracks();
+});
+$('#tracks').addEventListener('keydown', e => {
+  if (!['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'].includes(e.key)) return;
+  e.preventDefault();
+  const i = TRACKS.findIndex(t => t.id === state.track);
+  const d = (e.key === 'ArrowRight' || e.key === 'ArrowDown') ? 1 : -1;
+  state.track = TRACKS[(i + d + TRACKS.length) % TRACKS.length].id; renderTracks();
+  $(`[data-track="${state.track}"]`).focus();
+});
+
+const essay = $('#essay');
+function updateInputMeta() {
+  const v = essay.value;
+  const words = (v.match(/[\p{L}\p{N}]+/gu) || []).length;
+  $('#counter').textContent = `${words} слов · ${v.length} символов`;
+  const badge = $('#langBadge');
+  if (!v.trim()) {
+    badge.className = 'inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-1 font-semibold text-slate-500';
+    badge.innerHTML = '<i data-lucide="languages" class="h-3.5 w-3.5"></i> Язык: ожидание текста';
+  } else if (KZ_RE.test(v)) {
+    badge.className = 'inline-flex items-center gap-1.5 rounded-full bg-sky-100 px-2.5 py-1 font-semibold text-sky-700';
+    badge.innerHTML = '<i data-lucide="languages" class="h-3.5 w-3.5"></i> Определён язык: Қазақша (KZ)';
+  } else {
+    badge.className = 'inline-flex items-center gap-1.5 rounded-full bg-indigo-100 px-2.5 py-1 font-semibold text-indigo-700';
+    badge.innerHTML = '<i data-lucide="languages" class="h-3.5 w-3.5"></i> Определён язык: Русский (RU)';
+  }
+  icons();
+}
+essay.addEventListener('input', updateInputMeta);
+function loadSample(k) {
+  essay.value = SAMPLES[k]; updateInputMeta();
+  essay.classList.add('ring-4', 'ring-indigo-100', 'border-indigo-400');
+  setTimeout(() => essay.classList.remove('ring-4', 'ring-indigo-100', 'border-indigo-400'), 600);
+}
+$('#loadKz').addEventListener('click', () => loadSample('kz'));
+$('#loadRu').addEventListener('click', () => loadSample('ru'));
+$('#clearBtn').addEventListener('click', () => { essay.value = ''; updateInputMeta(); essay.focus(); });
+
+/* ===================================================================
+   Toasts
+   =================================================================== */
+function toast(msg, kind = 'success') {
+  const cfg = {
+    success: { bg: 'bg-emerald-500', icon: 'check-circle-2' },
+    error:   { bg: 'bg-rose-500', icon: 'alert-circle' },
+    info:    { bg: 'bg-slate-800', icon: 'info' }
+  }[kind];
+  const el = document.createElement('div');
+  el.className = `toast-in pointer-events-auto flex items-start gap-3 rounded-xl ${cfg.bg} px-4 py-3 text-sm font-semibold text-white shadow-lg`;
+  el.innerHTML = `<i data-lucide="${cfg.icon}" class="mt-0.5 h-5 w-5 shrink-0"></i><span>${esc(msg)}</span>`;
+  $('#toasts').appendChild(el); icons();
+  setTimeout(() => { el.classList.replace('toast-in', 'toast-out'); setTimeout(() => el.remove(), 260); }, 4200);
+}
+
+/* ===================================================================
+   Evaluate flow
+   =================================================================== */
+const STEPS = [
+  { t: 'Определение языка и проверка на антиплагиат...', icon: 'languages' },
+  { t: 'Оценка по 5 критериям рубрики...', icon: 'list-checks' },
+  { t: 'Формирование рекомендаций и подсветка ошибок...', icon: 'highlighter' }
+];
+
+function renderSteps(active) {
+  $('#steps').innerHTML = STEPS.map((s, i) => {
+    const done = i < active, cur = i === active;
+    return `<li class="flex items-center gap-3 rounded-xl border p-3 transition ${done ? 'border-emerald-200 bg-emerald-50' : cur ? 'border-indigo-200 bg-indigo-50 shadow-sm' : 'border-slate-100 bg-slate-50 opacity-60'}">
+      <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${done ? 'bg-emerald-500 text-white' : cur ? 'bg-indigo-600 text-white' : 'bg-slate-200 text-slate-500'}">
+        <i data-lucide="${done ? 'check' : cur ? 'loader-2' : s.icon}" class="h-4 w-4 ${cur ? 'spin' : ''}"></i></span>
+      <span class="text-sm font-semibold ${done ? 'text-emerald-800' : cur ? 'text-indigo-800' : 'text-slate-500'}">${s.t}</span></li>`;
+  }).join('');
+  $('#loadBar').style.width = Math.min(100, Math.round((active / STEPS.length) * 100 + (active < STEPS.length ? 8 : 0))) + '%';
+  icons();
+}
+
+async function evaluate() {
+  if (state.loading) return;
+  const text = essay.value.trim();
+  if (text.length < 20) { toast('Введите текст работы (минимум 20 символов) или загрузите пример', 'error'); essay.focus(); return; }
+
+  state.loading = true;
+  const btn = $('#evalBtn'); btn.disabled = true;
+  $('#evalLabel').textContent = 'AI анализирует работу…';
+  $('#loading').classList.remove('hidden'); $('#loading').classList.add('fade-in');
+  renderSteps(0);
+  if (window.innerWidth < 1024) $('#rightCol').scrollIntoView({ behavior: 'smooth', block: 'start' });
+
+  const started = performance.now();
+  const timers = [setTimeout(() => renderSteps(1), 850), setTimeout(() => renderSteps(2), 1700)];
+  try {
+    const res = await fetch('/v1/evaluate', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text, exam_type: state.track })
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    await sleep(Math.max(0, 2500 - (performance.now() - started)));
+    timers.forEach(clearTimeout); renderSteps(3);
+    await sleep(300);
+
+    state.text = text; state.data = data;
+    state.aiScores = data.rubric.criteria.map(c => c.score);
+    state.scores = [...state.aiScores];
+    state.saved = false; state.feedbackRecord = null; state.tab = 'eval';
+    renderResults();
+  } catch (err) {
+    timers.forEach(clearTimeout);
+    toast('Не удалось получить ответ от /v1/evaluate. Запустите приложение через FastAPI и повторите попытку.', 'error');
+    console.error(err);
+  } finally {
+    state.loading = false; btn.disabled = false;
+    $('#evalLabel').textContent = 'Проверить работу (AI Evaluate)';
+    $('#loading').classList.add('hidden');
+  }
+}
+$('#evalBtn').addEventListener('click', evaluate);
+
+/* ===================================================================
+   Results rendering
+   =================================================================== */
+const tabs = [
+  { id: 'eval', label: 'Оценка и кабинет', icon: 'clipboard-check' },
+  { id: 'json', label: 'API JSON', icon: 'braces' },
+  { id: 'metrics', label: 'Метрики системы', icon: 'activity' }
+];
+
+function renderResults() {
+  $('#emptyState').classList.add('hidden');
+  const r = $('#results'); r.classList.remove('hidden');
+  r.innerHTML = `
+    <div class="fade-up">
+      <div role="tablist" class="mb-4 flex gap-1 overflow-x-auto rounded-2xl border border-slate-200 bg-white p-1.5 shadow-sm">
+        ${tabs.map(t => `<button type="button" role="tab" data-tab="${t.id}" class="tab-btn focus-ring flex flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-xl px-3 py-2.5 text-sm font-semibold transition"><i data-lucide="${t.icon}" class="h-4 w-4"></i><span>${t.label}</span></button>`).join('')}
+      </div>
+      <div id="tabBody"></div>
+    </div>`;
+  r.querySelector('[role=tablist]').addEventListener('click', e => {
+    const b = e.target.closest('[data-tab]'); if (!b) return; setTab(b.dataset.tab);
+  });
+  setTab(state.tab);
+}
+
+function setTab(id) {
+  state.tab = id;
+  document.querySelectorAll('.tab-btn').forEach(b => {
+    const on = b.dataset.tab === id;
+    b.setAttribute('aria-selected', on);
+    b.className = 'tab-btn focus-ring flex flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-xl px-3 py-2.5 text-sm font-semibold transition ' +
+      (on ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-600 hover:bg-slate-100');
+  });
+  const body = $('#tabBody');
+  body.innerHTML = '';
+  if (id === 'eval') renderEvalTab(body);
+  else if (id === 'json') renderJsonTab(body);
+  else renderMetricsTab(body);
+  body.firstElementChild && body.firstElementChild.classList.add('fade-in');
+  icons();
+}
+
+/* ---------- Tab 1: Evaluation & Teacher Cabinet ---------- */
+const CIRC = 2 * Math.PI * 52;
+const total = () => state.scores.reduce((a, b) => a + b, 0);
+const gradeLabel = p => p >= 85 ? ['Отлично', 'text-emerald-600'] : p >= 70 ? ['Хорошо', 'text-emerald-600'] : p >= 50 ? ['Удовлетворительно', 'text-amber-600'] : ['Требует доработки', 'text-rose-600'];
+const scoreColor = s => s >= 8 ? 'bg-emerald-500' : s >= 6 ? 'bg-indigo-500' : s >= 4 ? 'bg-amber-500' : 'bg-rose-500';
+
+function renderEvalTab(body) {
+  const d = state.data, o = d.originality;
+  const langName = d.lang === 'kz' ? 'Қазақша · KZ' : 'Русский · RU';
+  const langCls = d.lang === 'kz' ? 'bg-sky-100 text-sky-700' : 'bg-indigo-100 text-indigo-700';
+  const aiBarColor = o.risk_level === 'low' ? 'bg-slate-400' : o.risk_level === 'medium' ? 'bg-amber-500' : 'bg-rose-500';
+  const riskChip = o.risk_level === 'low' ? 'bg-slate-100 text-slate-600' : o.risk_level === 'medium' ? 'bg-amber-100 text-amber-700' : 'bg-rose-100 text-rose-700';
+  const track = d.exam_type_label;
+
+  body.innerHTML = `<div class="space-y-5">
+
+    <!-- Summary -->
+    <div class="fade-up flex flex-wrap items-center gap-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm" style="animation-delay:.02s">
+      <div class="relative h-[124px] w-[124px] shrink-0">
+        <svg viewBox="0 0 124 124" class="h-full w-full -rotate-90">
+          <circle cx="62" cy="62" r="52" fill="none" stroke="#E2E8F0" stroke-width="10"/>
+          <circle id="ringFill" cx="62" cy="62" r="52" fill="none" stroke="#6366F1" stroke-width="10" stroke-linecap="round"
+            stroke-dasharray="${CIRC}" stroke-dashoffset="${CIRC}" class="ring-fill"/>
+        </svg>
+        <div class="absolute inset-0 flex flex-col items-center justify-center">
+          <div class="font-heading text-3xl font-extrabold leading-none text-slate-800"><span id="totalNum">0</span><span class="text-base font-bold text-slate-400">/${d.rubric.max_score}</span></div>
+          <div class="mt-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Total Score</div>
+        </div>
+      </div>
+      <div class="min-w-0 flex-1 space-y-2.5">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="inline-flex items-center gap-1.5 rounded-full ${langCls} px-2.5 py-1 text-xs font-bold"><i data-lucide="languages" class="h-3.5 w-3.5"></i>${langName}</span>
+          <span class="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600">${esc(track)}</span>
+          <span class="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-500">уверенность ${Math.round(d.language_detection.confidence * 100)}%</span>
+        </div>
+        <div class="flex items-baseline gap-2">
+          <span id="gradeLabel" class="font-heading text-xl font-bold"></span>
+          <span id="percentLabel" class="text-sm font-semibold text-slate-400"></span>
+        </div>
+        <p class="text-sm leading-relaxed text-slate-500">${esc(d.feedback.summary)}</p>
+        <div id="deltaChip"></div>
+      </div>
+    </div>
+
+    <!-- Originality -->
+    <div class="fade-up rounded-2xl border border-slate-200 bg-white p-5 shadow-sm" style="animation-delay:.08s">
+      <h3 class="mb-4 flex items-center gap-2 font-heading text-sm font-bold text-slate-800"><i data-lucide="shield-check" class="h-4 w-4 text-emerald-500"></i> Оригинальность и AI-детекция</h3>
+      <div class="grid gap-5 sm:grid-cols-2">
+        <div>
+          <div class="mb-1.5 flex items-center justify-between text-xs">
+            <span class="font-semibold text-slate-600">Оригинальность</span>
+            <span class="font-heading text-lg font-extrabold text-emerald-600">${o.originality_percent}%</span></div>
+          <div class="h-2.5 overflow-hidden rounded-full bg-slate-100"><div data-w="${o.originality_percent}" class="bar-fill h-full w-0 rounded-full bg-emerald-500"></div></div>
+          <div class="mt-1.5 text-[11px] text-slate-400">Совпадений с источниками: ${o.matched_sources.length}</div>
+        </div>
+        <div>
+          <div class="mb-1.5 flex items-center justify-between text-xs">
+            <span class="font-semibold text-slate-600">AI-Generation Probability</span>
+            <span class="flex items-center gap-2"><span class="rounded-full ${riskChip} px-2 py-0.5 text-[11px] font-bold">${esc(o.risk_label)}</span><span class="font-heading text-lg font-extrabold text-slate-600">${o.ai_generated_probability}%</span></span></div>
+          <div class="h-2.5 overflow-hidden rounded-full bg-slate-100"><div data-w="${o.ai_generated_probability}" class="bar-fill h-full w-0 rounded-full ${aiBarColor}"></div></div>
+          <div class="mt-1.5 text-[11px] text-slate-400">Вероятность, что текст сгенерирован нейросетью</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Rubric -->
+    <div class="fade-up rounded-2xl border border-slate-200 bg-white p-5 shadow-sm" style="animation-delay:.14s">
+      <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <h3 class="flex items-center gap-2 font-heading text-sm font-bold text-slate-800"><i data-lucide="list-checks" class="h-4 w-4 text-indigo-600"></i> Интерактивная рубрика · 5 критериев</h3>
+        <button type="button" id="resetScores" class="teacher-only focus-ring inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-500 transition hover:bg-slate-100 hover:text-slate-800">
+          <i data-lucide="rotate-ccw" class="h-3.5 w-3.5"></i> Сбросить к AI-оценке</button>
+      </div>
+      <div id="rubricRows" class="divide-y divide-slate-100">
+        ${d.rubric.criteria.map((c, i) => `
+        <div class="rubric-row -mx-2 flex items-center gap-3 rounded-xl px-2 py-3.5 transition" data-i="${i}">
+          <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-50 font-heading text-sm font-bold text-indigo-600">${i + 1}</span>
+          <div class="min-w-0 flex-1">
+            <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <span class="text-sm font-bold text-slate-800">${esc(c.name)}</span>
+              <span class="ai-chip teacher-only inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-500">AI: ${c.score}</span>
+            </div>
+            <p class="mt-0.5 text-xs leading-snug text-slate-500">${esc(c.comment)}</p>
+            <div class="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100"><div class="row-bar bar-fill-fast h-full w-0 rounded-full ${scoreColor(c.score)}"></div></div>
+          </div>
+          <div class="flex shrink-0 items-center gap-1.5">
+            <button type="button" data-step="-1" aria-label="Уменьшить балл: ${esc(c.name)}" class="teacher-only focus-ring flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 shadow-sm transition hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600 active:scale-90 disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:border-slate-200 disabled:hover:bg-white disabled:hover:text-slate-600"><i data-lucide="minus" class="h-4 w-4"></i></button>
+            <div class="w-14 text-center font-heading"><span class="row-score text-xl font-extrabold text-slate-800">${c.score}</span><span class="text-xs font-bold text-slate-400">/10</span></div>
+            <button type="button" data-step="1" aria-label="Увеличить балл: ${esc(c.name)}" class="teacher-only focus-ring flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 shadow-sm transition hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-600 active:scale-90 disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:border-slate-200 disabled:hover:bg-white disabled:hover:text-slate-600"><i data-lucide="plus" class="h-4 w-4"></i></button>
+          </div>
+        </div>`).join('')}
+      </div>
+      <div class="mt-3 flex items-center justify-between rounded-xl bg-slate-50 px-4 py-3">
+        <span class="text-sm font-semibold text-slate-600">Total Score</span>
+        <span class="font-heading text-2xl font-extrabold text-slate-800"><span id="totalInline">0</span><span class="text-sm font-bold text-slate-400"> / ${d.rubric.max_score}</span></span>
+      </div>
+    </div>
+
+    <!-- Annotated text -->
+    <div class="fade-up rounded-2xl border border-slate-200 bg-white p-5 shadow-sm" style="animation-delay:.2s">
+      <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h3 class="flex items-center gap-2 font-heading text-sm font-bold text-slate-800"><i data-lucide="highlighter" class="h-4 w-4 text-rose-500"></i> Текст с подсветкой ошибок</h3>
+        <div class="flex flex-wrap gap-1.5 text-[11px] font-semibold">${legendChips(d.errors)}</div>
+      </div>
+      <div class="rounded-xl border border-slate-100 bg-slate-50/70 p-4 text-[15px] leading-8 text-slate-800" id="annotated">${annotate(state.text, d.errors)}</div>
+      ${d.errors.length ? `<div class="mt-4 space-y-2">${d.errors.map(errorCard).join('')}</div>` : `<div class="mt-4 flex items-center gap-2 rounded-xl bg-emerald-50 p-3 text-sm font-semibold text-emerald-700"><i data-lucide="check-circle-2" class="h-4 w-4"></i> Ошибок не найдено</div>`}
+      <div class="mt-4 grid gap-4 sm:grid-cols-2">
+        <div><div class="mb-1.5 text-xs font-bold uppercase tracking-wide text-emerald-600">Сильные стороны</div><ul class="space-y-1.5 text-sm text-slate-600">${d.feedback.strengths.map(s => `<li class="flex gap-2"><i data-lucide="check" class="mt-0.5 h-4 w-4 shrink-0 text-emerald-500"></i>${esc(s)}</li>`).join('')}</ul></div>
+        <div><div class="mb-1.5 text-xs font-bold uppercase tracking-wide text-indigo-600">Рекомендации</div><ul class="space-y-1.5 text-sm text-slate-600">${d.feedback.recommendations.map(s => `<li class="flex gap-2"><i data-lucide="arrow-right" class="mt-0.5 h-4 w-4 shrink-0 text-indigo-500"></i>${esc(s)}</li>`).join('')}</ul></div>
+      </div>
+    </div>
+
+    <!-- Teacher action -->
+    <div class="teacher-only fade-up rounded-2xl border border-indigo-200 bg-gradient-to-br from-indigo-50/70 to-white p-5 shadow-sm" style="animation-delay:.26s">
+      <h3 class="mb-1 flex items-center gap-2 font-heading text-sm font-bold text-slate-800"><i data-lucide="user-check" class="h-4 w-4 text-indigo-600"></i> Кабинет преподавателя</h3>
+      <p class="mb-3 text-xs text-slate-500">Ваши корректировки баллов и комментарий пополнят датасет для дообучения модели (RLHF).</p>
+      <label for="teacherComment" class="mb-1.5 block text-xs font-bold text-slate-700">Комментарий преподавателя</label>
+      <textarea id="teacherComment" rows="3" class="focus-ring w-full resize-y rounded-xl border border-slate-200 bg-white p-3 text-sm text-slate-800 shadow-sm transition placeholder:text-slate-400 focus:border-indigo-400 focus:outline-none focus:ring-4 focus:ring-indigo-100" placeholder="Например: аргументация сильная, но стоит повторить правила пунктуации перед союзом «что»…"></textarea>
+      <div class="mt-2 flex flex-wrap gap-1.5">
+        ${['Проверьте пунктуацию', 'Добавьте пример', 'Отличная аргументация', 'Работайте над лексикой'].map(q => `<button type="button" data-quick="${q}" class="focus-ring rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 transition hover:border-indigo-300 hover:text-indigo-700">+ ${q}</button>`).join('')}
+      </div>
+      <button type="button" id="confirmBtn" class="focus-ring mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-5 py-3.5 font-heading text-sm font-bold text-white shadow-md transition hover:bg-indigo-700 hover:shadow-lg active:scale-[.99] disabled:cursor-default disabled:bg-emerald-500 disabled:hover:bg-emerald-500"></button>
+      <div id="savedPanel"></div>
+    </div>
+
+    <div class="student-only fade-up flex items-start gap-3 rounded-2xl border border-slate-200 bg-white p-5 text-sm text-slate-500 shadow-sm">
+      <i data-lucide="eye" class="mt-0.5 h-5 w-5 shrink-0 text-slate-400"></i>
+      <span><b class="text-slate-700">Режим ученика.</b> Вы видите оценку AI в режиме просмотра. Включите «Teacher Mode (RLHF)» в шапке, чтобы корректировать баллы и подтверждать оценку.</span>
+    </div>
+  </div>`;
+
+  // animate bars
+  requestAnimationFrame(() => requestAnimationFrame(() => body.querySelectorAll('[data-w]').forEach(el => el.style.width = el.dataset.w + '%')));
+
+  // interactions
+  body.querySelectorAll('.rubric-row').forEach(row => {
+    row.querySelectorAll('[data-step]').forEach(btn => btn.addEventListener('click', () => {
+      const i = +row.dataset.i, v = state.scores[i] + +btn.dataset.step;
+      if (v < 0 || v > 10) return;
+      state.scores[i] = v; markDirty(); refreshScores();
+    }));
+  });
+  $('#resetScores').addEventListener('click', () => { state.scores = [...state.aiScores]; markDirty(); refreshScores(); });
+  body.querySelectorAll('[data-quick]').forEach(b => b.addEventListener('click', () => {
+    const ta = $('#teacherComment'); ta.value = (ta.value ? ta.value.trimEnd() + (/[.!]$/.test(ta.value.trim()) ? ' ' : '. ') : '') + b.dataset.quick + '.'; markDirty();
+  }));
+  $('#teacherComment').addEventListener('input', markDirty);
+  $('#confirmBtn').addEventListener('click', confirmGrade);
+
+  refreshScores(true);
+  updateConfirmBtn();
+}
+
+function legendChips(errors) {
+  const types = {};
+  errors.forEach(e => { (types[e.type] = types[e.type] || { n: 0, label: e.type_label }).n++; });
+  return Object.entries(types).map(([t, v]) => `<span class="rounded-full px-2.5 py-1 ring-1 ${ERR_STYLE[t].chip}">${v.label} · ${v.n}</span>`).join('');
+}
+
+function annotate(text, errors) {
+  const list = [...errors].map(e => {
+    if (text.slice(e.start, e.end) === e.text) return e;
+    const i = text.indexOf(e.text); return i < 0 ? null : { ...e, start: i, end: i + e.text.length };
+  }).filter(Boolean).sort((a, b) => a.start - b.start);
+  let out = '', pos = 0;
+  for (const e of list) {
+    if (e.start < pos) continue;
+    out += esc(text.slice(pos, e.start));
+    const tip = `${e.message}\n${e.explanation}`;
+    out += `<span class="tip underline decoration-wavy decoration-2 underline-offset-4 ${ERR_STYLE[e.type].cls}" tabindex="0" data-tip="${esc(tip)}">${esc(text.slice(e.start, e.end))}</span>`;
+    pos = e.end;
+  }
+  return `<span class="whitespace-pre-wrap">${out}${esc(text.slice(pos))}</span>`;
+}
+
+function errorCard(e) {
+  return `<div class="flex items-start gap-3 rounded-xl border border-slate-100 bg-white p-3">
+    <span class="mt-0.5 shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ring-1 ${ERR_STYLE[e.type].chip}">${esc(e.type_label)}</span>
+    <div class="min-w-0 text-sm"><div class="flex flex-wrap items-center gap-2 font-medium">
+      <span class="text-rose-600 line-through decoration-rose-400">${esc(e.text)}</span>
+      <i data-lucide="arrow-right" class="h-3.5 w-3.5 text-slate-400"></i>
+      <span class="font-bold text-emerald-600">${esc(e.suggestion)}</span></div>
+      <p class="mt-0.5 text-xs text-slate-500">${esc(e.explanation)}</p></div></div>`;
+}
+
+function animateNumber(el, to, ms = 700) {
+  cancelAnimationFrame(el._raf);
+  const from = +el.textContent || 0, t0 = performance.now();
+  if (from === to) { el.textContent = to; return; }
+  const tick = now => {
+    const p = Math.min(1, (now - t0) / ms), eased = 1 - Math.pow(1 - p, 3);
+    el.textContent = p >= 1 ? to : Math.round(from + (to - from) * eased);
+    if (p < 1) el._raf = requestAnimationFrame(tick);
+  };
+  el._raf = requestAnimationFrame(tick);
+}
+
+function refreshScores(initial = false) {
+  const d = state.data, max = d.rubric.max_score, t = total(), pct = Math.round(t / max * 100);
+  document.querySelectorAll('.rubric-row').forEach(row => {
+    const i = +row.dataset.i, s = state.scores[i], changed = s !== state.aiScores[i];
+    row.querySelector('.row-score').textContent = s;
+    const bar = row.querySelector('.row-bar');
+    bar.style.width = s * 10 + '%';
+    bar.className = `row-bar bar-fill-fast h-full rounded-full ${scoreColor(s)}`;
+    row.classList.toggle('bg-indigo-50/70', changed);
+    row.classList.toggle('ring-1', changed); row.classList.toggle('ring-indigo-200', changed);
+    row.querySelector('.ai-chip').className = `ai-chip teacher-only ${changed ? 'inline-flex bg-indigo-100 text-indigo-700' : 'inline-flex bg-slate-100 text-slate-500'} rounded-full px-2 py-0.5 text-[10px] font-bold`;
+    row.querySelector('.ai-chip').textContent = changed ? `AI: ${state.aiScores[i]} → ${s}` : `AI: ${state.aiScores[i]}`;
+    row.querySelector('[data-step="-1"]').disabled = s <= 0;
+    row.querySelector('[data-step="1"]').disabled = s >= 10;
+  });
+  animateNumber($('#totalNum'), t, initial ? 900 : 350);
+  animateNumber($('#totalInline'), t, initial ? 900 : 350);
+  const ring = $('#ringFill');
+  const color = pct >= 70 ? '#10B981' : pct >= 50 ? '#6366F1' : pct >= 30 ? '#F59E0B' : '#F43F5E';
+  requestAnimationFrame(() => { ring.style.strokeDashoffset = CIRC * (1 - t / max); ring.style.stroke = color; });
+  const [g, gc] = gradeLabel(pct);
+  const gl = $('#gradeLabel'); gl.textContent = g; gl.className = `font-heading text-xl font-bold ${gc}`;
+  $('#percentLabel').textContent = `${pct}% от максимума`;
+  const ai = state.aiScores.reduce((a, b) => a + b, 0), delta = t - ai;
+  $('#deltaChip').innerHTML = delta === 0 ? '' : `<span class="teacher-only inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-bold text-indigo-700 ring-1 ring-indigo-200">
+    <i data-lucide="${delta > 0 ? 'trending-up' : 'trending-down'}" class="h-3.5 w-3.5"></i> Корректировка преподавателя: ${delta > 0 ? '+' : ''}${delta} (AI: ${ai})</span>`;
+  if (delta !== 0) icons();
+}
+
+function markDirty() { if (state.saved) { state.saved = false; updateConfirmBtn(); } }
+function updateConfirmBtn() {
+  const b = $('#confirmBtn'); if (!b) return;
+  b.disabled = state.saved;
+  b.innerHTML = state.saved
+    ? '<i data-lucide="check-circle-2" class="h-5 w-5"></i> Оценка сохранена в датасет'
+    : '<i data-lucide="database-zap" class="h-5 w-5"></i> Подтвердить оценку (RLHF)';
+  if (!state.saved) $('#savedPanel').innerHTML = '';
+  icons();
+}
+
+function confirmGrade() {
+  const d = state.data, comment = ($('#teacherComment').value || '').trim();
+  const changes = d.rubric.criteria.map((c, i) => ({ criterion: c.id, name: c.name, ai_score: state.aiScores[i], teacher_score: state.scores[i], delta: state.scores[i] - state.aiScores[i] })).filter(c => c.delta !== 0);
+  state.datasetCount++;
+  state.saved = true;
+  state.feedbackRecord = {
+    request_id: d.request_id,
+    saved_at: new Date().toISOString(),
+    label_source: 'teacher',
+    ai_total: state.aiScores.reduce((a, b) => a + b, 0),
+    teacher_total: total(),
+    adjusted_criteria: changes,
+    teacher_comment: comment || null,
+    dataset: 'rlhf_written_answers_kz_ru',
+    dataset_examples_in_session: state.datasetCount
+  };
+  updateConfirmBtn();
+  $('#savedPanel').innerHTML = `<div class="fade-in mt-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 text-xs text-emerald-800">
+    <div class="mb-1 flex items-center gap-1.5 font-bold"><i data-lucide="database" class="h-3.5 w-3.5"></i> RLHF-запись создана · примеров в датасете сессии: ${state.datasetCount}</div>
+    ${changes.length ? changes.map(c => `<div class="flex justify-between"><span>${esc(c.name)}</span><span class="font-bold">${c.ai_score} → ${c.teacher_score} (${c.delta > 0 ? '+' : ''}${c.delta})</span></div>`).join('') : '<div>Оценка AI подтверждена без изменений — положительный пример для модели.</div>'}
+    <div class="mt-1.5 text-emerald-700/80">Запись доступна во вкладке «API JSON».</div></div>`;
+  icons();
+  toast('Оценка сохранена в датасет для дообучения модели', 'success');
+}
+
+/* ---------- Tab 2: JSON ---------- */
+function highlightJSON(obj) {
+  const json = JSON.stringify(obj, null, 2).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return json.replace(/("(\\u[a-zA-Z0-9]{4}|\\[^u]|[^\\"])*"(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d*)?(?:[eE][+\-]?\d+)?)/g, m => {
+    let c = 'j-num';
+    if (/^"/.test(m)) c = /:$/.test(m) ? 'j-key' : 'j-str';
+    else if (/true|false/.test(m)) c = 'j-bool';
+    else if (/null/.test(m)) c = 'j-null';
+    return `<span class="${c}">${m}</span>`;
+  });
+}
+
+function renderJsonTab(body) {
+  const payload = state.feedbackRecord ? { ...state.data, teacher_feedback: state.feedbackRecord } : state.data;
+  body.innerHTML = `<div class="rounded-2xl border border-slate-200 bg-white shadow-sm">
+    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-5 py-3.5">
+      <div class="flex items-center gap-2.5">
+        <span class="rounded-md bg-emerald-100 px-2 py-0.5 font-mono text-xs font-bold text-emerald-700">POST</span>
+        <span class="font-mono text-sm font-medium text-slate-700">/v1/evaluate</span>
+        <span class="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-600 ring-1 ring-emerald-200">200 OK</span>
+      </div>
+      <button type="button" id="copyJson" class="focus-ring flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 shadow-sm transition hover:border-indigo-300 hover:text-indigo-700"><i data-lucide="copy" class="h-3.5 w-3.5"></i> Копировать</button>
+    </div>
+    <div class="grid gap-0 border-b border-slate-100 bg-slate-50/60 px-5 py-3 text-xs sm:grid-cols-2">
+      <div><span class="font-semibold text-slate-500">Request</span> <code class="ml-1 font-mono text-slate-700">{"text": "…", "exam_type": "${esc(state.data.exam_type)}"}</code></div>
+      <div class="sm:text-right"><span class="font-semibold text-slate-500">Content-Type</span> <code class="ml-1 font-mono text-slate-700">application/json</code></div>
+    </div>
+    <pre class="max-h-[640px] overflow-auto p-5 font-mono text-[12.5px] leading-6 text-slate-700">${highlightJSON(payload)}</pre>
+  </div>`;
+  $('#copyJson').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(JSON.stringify(payload, null, 2)); toast('JSON скопирован в буфер обмена', 'success'); }
+    catch { toast('Не удалось скопировать JSON', 'error'); }
+  });
+}
+
+/* ---------- Tab 3: Metrics ---------- */
+function renderMetricsTab(body) {
+  const m = state.data.metrics;
+  const sec = (m.latency_ms / 1000).toFixed(2), slaSec = m.sla_ms / 1000, pct = m.latency_ms / m.sla_ms * 100;
+  const stageNames = { language_detection: ['Определение языка', 'bg-sky-500'], plagiarism_ai_detection: ['Антиплагиат + AI-детекция', 'bg-emerald-500'], rubric_scoring: ['Оценка по рубрике', 'bg-indigo-500'], annotation: ['Аннотация ошибок', 'bg-rose-400'] };
+  const sum = m.stages.reduce((a, s) => a + s.ms, 0);
+  body.innerHTML = `<div class="space-y-5">
+    <div class="fade-up rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5">
+          <span class="rounded-md bg-emerald-100 px-2.5 py-1 font-mono text-sm font-bold text-emerald-700">${esc(m.method)}</span>
+          <span class="font-mono text-lg font-medium text-slate-800">/v1/evaluate</span>
+        </div>
+        <span class="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700 ring-1 ring-emerald-200"><i data-lucide="check-circle-2" class="h-3.5 w-3.5"></i> ${m.http_status} OK</span>
+      </div>
+      <div class="mt-5 grid gap-4 sm:grid-cols-2">
+        <div class="rounded-xl border border-slate-100 bg-slate-50/70 p-4">
+          <div class="mb-1 flex items-center gap-1.5 text-xs font-semibold text-slate-500"><i data-lucide="timer" class="h-3.5 w-3.5"></i> Simulated latency</div>
+          <div class="font-heading text-4xl font-extrabold text-slate-800">${sec}<span class="text-xl text-slate-400">s</span></div>
+          <div class="mt-3 text-[11px] font-semibold text-slate-500">SLA &lt; ${slaSec}s</div>
+          <div class="relative mt-1.5 h-2.5 overflow-hidden rounded-full bg-slate-200"><div data-w="${Math.max(pct, 2)}" class="bar-fill h-full w-0 rounded-full bg-emerald-500"></div></div>
+          <div class="mt-2 inline-flex items-center gap-1 rounded-full ${m.sla_met ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'} px-2.5 py-0.5 text-[11px] font-bold"><i data-lucide="${m.sla_met ? 'shield-check' : 'alert-triangle'}" class="h-3 w-3"></i> ${m.sla_met ? 'Соответствует SLA' : 'Нарушение SLA'} · использовано ${pct.toFixed(1)}%</div>
+        </div>
+        <div class="rounded-xl border border-slate-100 bg-slate-50/70 p-4">
+          <div class="mb-1 flex items-center gap-1.5 text-xs font-semibold text-slate-500"><i data-lucide="map-pin" class="h-3.5 w-3.5"></i> Data residency</div>
+          <div class="font-heading text-2xl font-extrabold leading-tight text-slate-800">${esc(m.data_residency)}</div>
+          <div class="mt-1 text-sm text-slate-500">Регион: <span class="font-mono text-xs font-medium text-slate-700">${esc(m.region)}</span></div>
+          <div class="mt-3 flex flex-wrap gap-1.5">
+            <span class="rounded-full bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 ring-1 ring-slate-200">Данные не покидают РК</span>
+            <span class="rounded-full bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 ring-1 ring-slate-200">GPU inference</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="fade-up rounded-2xl border border-slate-200 bg-white p-5 shadow-sm" style="animation-delay:.08s">
+      <h3 class="mb-4 flex items-center gap-2 font-heading text-sm font-bold text-slate-800"><i data-lucide="gauge" class="h-4 w-4 text-indigo-600"></i> Разбивка по этапам конвейера</h3>
+      <div class="flex h-4 overflow-hidden rounded-full bg-slate-100">${m.stages.map(s => `<div class="${(stageNames[s.stage] || ['', 'bg-slate-400'])[1]} bar-fill h-full" style="width:${s.ms / sum * 100}%" title="${s.ms} ms"></div>`).join('')}</div>
+      <div class="mt-4 space-y-2">${m.stages.map(s => { const n = stageNames[s.stage] || [s.stage, 'bg-slate-400']; return `
+        <div class="flex items-center justify-between text-sm"><span class="flex items-center gap-2 text-slate-600"><span class="h-2.5 w-2.5 rounded-full ${n[1]}"></span>${n[0]}</span><span class="font-mono text-xs font-medium text-slate-700">${s.ms} ms</span></div>`; }).join('')}
+        <div class="flex items-center justify-between border-t border-slate-100 pt-2 text-sm font-bold text-slate-800"><span>Итого</span><span class="font-mono text-xs">${sum} ms</span></div>
+      </div>
+    </div>
+
+    <div class="fade-up grid gap-4 sm:grid-cols-3" style="animation-delay:.14s">
+      ${[['cpu', 'Модель', m.model], ['file-input', 'Входной текст', `${m.input_chars} симв. · ~${m.input_tokens} токенов`], ['file-output', 'Выход', `~${m.output_tokens} токенов`]].map(([ic, k, v]) => `
+      <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><div class="mb-1 flex items-center gap-1.5 text-xs font-semibold text-slate-500"><i data-lucide="${ic}" class="h-3.5 w-3.5"></i>${k}</div><div class="text-sm font-bold text-slate-800">${esc(v)}</div></div>`).join('')}
+    </div>
+    ${m.simulated ? '<p class="text-center text-xs text-slate-400">Метрики симулируются демонстрационным бэкендом.</p>' : ''}
+  </div>`;
+  requestAnimationFrame(() => requestAnimationFrame(() => body.querySelectorAll('[data-w]').forEach(el => el.style.width = el.dataset.w + '%')));
+}
+
+/* ===================================================================
+   Tooltip edge clamping (keeps CSS tooltips inside the viewport)
+   =================================================================== */
+function clampTip(e) {
+  const t = e.target.closest && e.target.closest('.tip'); if (!t) return;
+  const r = t.getBoundingClientRect(), c = r.left + r.width / 2, half = 128, m = 10;
+  let shift = 0;
+  if (c - half < m) shift = m - (c - half);
+  else if (c + half > window.innerWidth - m) shift = (window.innerWidth - m) - (c + half);
+  t.style.setProperty('--tx', shift + 'px');
+}
+document.addEventListener('mouseover', clampTip);
+document.addEventListener('focusin', clampTip);
+
+/* ===================================================================
+   Init
+   =================================================================== */
+renderTracks();
+updateInputMeta();
+icons();
+</script>
+</body>
+</html>
