@@ -4,7 +4,7 @@ Serves the single-page demo (index.html), the demo configuration
 (GET /v1/config: exam formats, subject profiles, rubrics, sample library)
 and a mocked ML endpoint POST /v1/evaluate that scores a student's written
 answer (KZ / RU) against a 5-criteria rubric adapted to the exam format and
-subject profile. All "model" output is deterministic mock data.
+ENT subject. All "model" output is deterministic mock data.
 """
 from __future__ import annotations
 
@@ -20,18 +20,21 @@ from typing import Callable, Literal
 
 from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 BASE_DIR = Path(__file__).resolve().parent
 
 ExamType = Literal["ent_extended", "nis_bil_essay", "olympiad_subject"]
-Profile = Literal["humanities", "history", "science"]
+Subject = Literal[
+    "kz_history", "world_history", "kazakh_lit", "russian_lit", "biology",
+    "chemistry", "physics", "geography", "law", "informatics",
+]
 ErrType = Literal["spelling", "grammar", "punctuation", "style", "terminology"]
 
 app = FastAPI(
     title="Daryn.online AI Evaluator",
     description="Automated grading & feedback for student written answers (KZ/RU). Demo backend with mocked ML.",
-    version="0.2.0-demo",
+    version="0.3.0-demo",
 )
 
 # --------------------------------------------------------------------------- #
@@ -42,7 +45,11 @@ app = FastAPI(
 class EvaluateRequest(BaseModel):
     text: str = Field(..., max_length=10_000, description="Student's written answer")
     exam_type: ExamType = "ent_extended"
-    subject_profile: Profile = "humanities"
+    subject: Subject = "kz_history"
+    weights: dict[str, int] | None = Field(
+        default=None,
+        description="Optional custom rubric weights: criterion id -> max points (each 1..30, total 10..100)",
+    )
 
     @field_validator("text")
     @classmethod
@@ -50,6 +57,19 @@ class EvaluateRequest(BaseModel):
         if not v.strip():
             raise ValueError("text must not be blank")
         return v
+
+    @model_validator(mode="after")
+    def _check_weights(self) -> "EvaluateRequest":
+        if self.weights is None:
+            return self
+        ids = {cid for cid, _, _ in RUBRIC_BASE[SUBJECTS[self.subject]["family"]]}
+        if set(self.weights) != ids:
+            raise ValueError(f"weights must contain exactly these criteria: {sorted(ids)}")
+        if any(not 1 <= w <= 30 for w in self.weights.values()):
+            raise ValueError("each weight must be between 1 and 30")
+        if not 10 <= sum(self.weights.values()) <= 100:
+            raise ValueError("total of weights must be between 10 and 100")
+        return self
 
 
 class LanguageDetection(BaseModel):
@@ -74,6 +94,7 @@ class Rubric(BaseModel):
     max_score: int
     total_score: int
     percent: int
+    custom_weights: bool
     criteria: list[CriterionScore]
 
 
@@ -135,8 +156,8 @@ class EvaluateResponse(BaseModel):
     language_detection: LanguageDetection
     exam_type: ExamType
     exam_type_label: str
-    subject_profile: Profile
-    subject_profile_label: str
+    subject: Subject
+    subject_label: str
     sample_id: str | None
     rubric: Rubric
     originality: Originality
@@ -170,27 +191,102 @@ FORMATS: dict[str, dict] = {
     },
 }
 
-PROFILES: dict[str, dict] = {
-    "humanities": {
-        "label": "Гуманитарный профиль",
-        "short": "Гуманитарный",
-        "hint": "Литература, эссе, языки",
-        "icon": "book-open",
-        "emphasis": "Тезис и аргументация, богатство лексики",
+# Rubric families: base criteria sets shared by several ENT subjects.
+FAMILIES: dict[str, dict] = {
+    "humanities": {"emphasis": "Тезис и аргументация, богатство лексики"},
+    "history": {"emphasis": "Фактология и причинно-следственные связи"},
+    "science": {"emphasis": "Терминологическая точность и логика вывода"},
+}
+
+# All individual ENT subjects. Subjects of one family share base criteria but keep their own
+# names/descriptions (overrides), so methodologists can pick any specific subject.
+SUBJECTS: dict[str, dict] = {
+    "kz_history": {
+        "label": "История Казахстана", "family": "history", "icon": "scroll-text",
+        "hint": "Ханства, реформы, ключевые личности и даты истории РК",
+        "overrides": {
+            "facts": {"description": "Даты, правители, события и памятники истории Казахстана"},
+            "lexicon": {"description": "Историческая терминология (хандық, жарғы, би, жүз) и стиль"},
+        },
     },
-    "history": {
-        "label": "История и обществознание",
-        "short": "История",
-        "hint": "История РК, всемирная история, право",
-        "icon": "scroll-text",
-        "emphasis": "Фактология и причинно-следственные связи",
+    "world_history": {
+        "label": "Всемирная история", "family": "history", "icon": "globe",
+        "hint": "Цивилизации, эпохи, события и личности всемирной истории",
+        "overrides": {
+            "facts": {"description": "Даты, цивилизации, личности и события всемирной истории"},
+            "argumentation": {"description": "Причины, ход и последствия; сопоставление эпох и регионов"},
+        },
     },
-    "science": {
-        "label": "Естественные науки",
-        "short": "ФизМат / ХимБио",
-        "hint": "Физика, химия, биология, математика",
-        "icon": "flask-conical",
-        "emphasis": "Терминологическая точность и логика вывода",
+    "kazakh_lit": {
+        "label": "Казахский язык и литература", "family": "humanities", "icon": "book-open",
+        "hint": "Эссе и разборы по казахскому языку и литературе",
+        "overrides": {
+            "thesis": {"description": "Тезис и доводы с опорой на произведения казахской литературы и личный опыт"},
+            "literacy": {"description": "Орфография, пунктуация и грамматика казахского языка"},
+            "lexicon": {"description": "Богатство казахской лексики, фразеологизмы, стилистическая уместность"},
+        },
+    },
+    "russian_lit": {
+        "label": "Русский язык и литература", "family": "humanities", "icon": "pen-line",
+        "hint": "Сочинение-рассуждение и анализ художественного текста",
+        "overrides": {
+            "thesis": {"description": "Тезис и доводы с опорой на художественный текст: цитаты, образы, сюжет"},
+            "literacy": {"description": "Орфография, пунктуация и грамматика русского языка"},
+            "lexicon": {"description": "Богатство русской лексики, литературоведческие термины, стиль"},
+        },
+    },
+    "biology": {
+        "label": "Биология", "family": "science", "icon": "dna",
+        "hint": "Процессы жизнедеятельности, клетка, организм, экосистемы",
+        "overrides": {
+            "terminology": {"description": "Биологические термины: органоиды, процессы, молекулы, таксоны"},
+            "completeness": {"description": "Учтены уровни организации, механизмы и примеры из живой природы"},
+        },
+    },
+    "chemistry": {
+        "label": "Химия", "family": "science", "icon": "flask-conical",
+        "hint": "Вещества, реакции, строение и свойства",
+        "overrides": {
+            "terminology": {"description": "Химические термины, формулы и названия веществ по номенклатуре"},
+            "logic": {"description": "Связь «строение → свойства → реакции», верные уравнения реакций"},
+            "completeness": {"description": "Условия протекания реакций, расчёты и примеры"},
+        },
+    },
+    "physics": {
+        "label": "Физика", "family": "science", "icon": "atom",
+        "hint": "Качественные задачи и объяснение явлений",
+        "overrides": {
+            "terminology": {"description": "Физические величины, единицы СИ и законы без бытовых подмен («вес» вместо «плотность»)"},
+            "logic": {"description": "Цепочка «явление → закон → вывод»"},
+            "completeness": {"description": "Числовые значения, формулы и условия применимости"},
+        },
+    },
+    "geography": {
+        "label": "География", "family": "science", "icon": "map",
+        "hint": "Природные и социально-экономические процессы",
+        "overrides": {
+            "terminology": {"description": "Географические понятия, названия объектов и показатели"},
+            "logic": {"description": "Причинно-следственные связи природных и социально-экономических процессов"},
+            "completeness": {"description": "Примеры регионов, статистические данные, привязка к карте"},
+        },
+    },
+    "law": {
+        "label": "Основы права", "family": "history", "icon": "scale",
+        "hint": "Нормы права, права и обязанности, правоотношения",
+        "overrides": {
+            "facts": {"name": "Нормы права и фактология", "description": "Верные ссылки на нормы, законы и правовые понятия"},
+            "argumentation": {"name": "Правовая аргументация", "description": "Применение нормы к ситуации, выводы о правах и обязанностях"},
+            "lexicon": {"name": "Правовая терминология и стиль", "description": "Точные юридические термины и официально-деловой стиль"},
+        },
+    },
+    "informatics": {
+        "label": "Информатика", "family": "science", "icon": "cpu",
+        "hint": "Алгоритмы, данные, сети и информационная безопасность",
+        "overrides": {
+            "terminology": {"description": "Термины информатики: алгоритм, структура данных, протокол, шифрование"},
+            "logic": {"name": "Логика алгоритма и вывода", "description": "Корректная последовательность шагов и обоснование результата"},
+            "completeness": {"description": "Граничные случаи, оценка сложности, примеры входных данных"},
+        },
     },
 }
 
@@ -237,23 +333,30 @@ RUBRIC_WEIGHTS: dict[str, dict[str, list[int]]] = {
         "olympiad_subject": [6, 14, 14, 10, 6],
     },
 }
-MAX_TOTAL = 50
 
 
-def rubric_definition(profile: str, exam_type: str) -> list[dict]:
-    weights = RUBRIC_WEIGHTS[profile][exam_type]
-    key_threshold = sorted(weights, reverse=True)[1]  # the two heaviest criteria are "key"
-    return [
-        {
-            "id": cid,
-            "name": name,
-            "description": desc,
-            "max_score": w,
-            "weight_percent": round(w / MAX_TOTAL * 100),
-            "key": w >= key_threshold,
-        }
-        for (cid, name, desc), w in zip(RUBRIC_BASE[profile], weights)
-    ]
+def rubric_definition(subject: str, exam_type: str, weights: dict[str, int] | None = None) -> list[dict]:
+    """5 criteria for a subject + exam format; optional custom weights (criterion id -> max points)."""
+    meta = SUBJECTS[subject]
+    base = RUBRIC_BASE[meta["family"]]
+    pts = [weights[cid] for cid, _, _ in base] if weights else RUBRIC_WEIGHTS[meta["family"]][exam_type]
+    total = sum(pts)
+    key_threshold = sorted(pts, reverse=True)[1]  # the two heaviest criteria are "key"
+    varied = len(set(pts)) > 1
+    out = []
+    for (cid, name, desc), w in zip(base, pts):
+        ov = meta["overrides"].get(cid, {})
+        out.append(
+            {
+                "id": cid,
+                "name": ov.get("name", name),
+                "description": ov.get("description", desc),
+                "max_score": w,
+                "weight_percent": round(w / total * 100),
+                "key": varied and w >= key_threshold,
+            }
+        )
+    return out
 
 
 # --------------------------------------------------------------------------- #
@@ -469,14 +572,14 @@ RULES: dict[str, list[Rule]] = {
 }
 
 
-def find_errors(text: str, lang: str, profile: str) -> list[ErrorSpan]:
+def find_errors(text: str, lang: str, family: str) -> list[ErrorSpan]:
     hits: list[tuple[int, int, str, str, str]] = []
     for pattern, etype, suggest, explanation in RULES[lang]:
         for m in re.finditer(pattern, text, flags=re.IGNORECASE):
             hits.append((m.start(), m.end(), etype, suggest(m), explanation))
     hits.sort(key=lambda h: (h[0], -(h[1] - h[0])))
 
-    crit_map = TYPE_CRITERION[profile]
+    crit_map = TYPE_CRITERION[family]
     errors: list[ErrorSpan] = []
     last_end = -1
     for start, end, etype, suggestion, explanation in hits:
@@ -513,7 +616,7 @@ SAMPLES: list[dict] = [
         "short": "Тарих",
         "topic": "Қазақ хандығының маңызы",
         "exam_type": "ent_extended",
-        "profile": "history",
+        "subject": "kz_history",
         "text": (
             "Қазақ хандығы 1465 жылы Керей мен Жәнібек сұлтандардың бастамасымен құрылды. "
             "Бұл оқиға қазақ халқының бір тұтас мемлекетке бірігуіндегі басты қадам болды. "
@@ -556,7 +659,7 @@ SAMPLES: list[dict] = [
         "short": "История",
         "topic": "Великий Шёлковый путь",
         "exam_type": "ent_extended",
-        "profile": "history",
+        "subject": "world_history",
         "text": (
             "Великий шёлковый путь — это сеть торговых маршрутов, которая связывала Китай со Средиземноморьем более полутора тысяч лет. "
             "По ней перевозили не только шёлк, но и специи, бумагу, фарфор и драгоценные камни.\n\n"
@@ -591,10 +694,10 @@ SAMPLES: list[dict] = [
     {
         "id": "kz_bio",
         "lang": "kz",
-        "short": "ХимБио",
+        "short": "Биология",
         "topic": "Фотосинтез және жасушалық тыныс алу",
         "exam_type": "olympiad_subject",
-        "profile": "science",
+        "subject": "biology",
         "text": (
             "Фотосинтез – жасыл өсімдіктердің жарық энергиясын пайдаланып, бейорганикалық заттардан органикалық зат түзетін процесі. "
             "Ол хлоропластарда жүреді, ал жарықты сіңіретін негізгі пигмент – хлорафилл. "
@@ -635,7 +738,7 @@ SAMPLES: list[dict] = [
         "short": "Физика",
         "topic": "Почему лёд плавает на воде",
         "exam_type": "olympiad_subject",
-        "profile": "science",
+        "subject": "physics",
         "text": (
             "Лёд плавает на поверхности воды, потому что его плотность меньше плотности жидкой воды. "
             "При замерзании молекулы воды выстраиваются в кристаллическую решётку с большим количеством пустот, "
@@ -674,7 +777,7 @@ SAMPLES: list[dict] = [
         "short": "Эссе",
         "topic": "Жасанды интеллект және білім",
         "exam_type": "nis_bil_essay",
-        "profile": "humanities",
+        "subject": "kazakh_lit",
         "text": (
             "Бүгінде жасанды интелект біздің өмірімізге терең еніп келеді. "
             "Мен оның оқуға қаншалықты әсер ететінін жиі байқаймын. "
@@ -714,7 +817,7 @@ SAMPLES: list[dict] = [
         "short": "Литература",
         "topic": "Нравственный выбор и ответственность",
         "exam_type": "ent_extended",
-        "profile": "humanities",
+        "subject": "russian_lit",
         "text": (
             "Нравственный выбор — это всегда испытание человека на прочность. "
             "Герой романа Ф. М. Достоевского «Преступление и наказание» Родион Раскольников убеждён, что имеет право переступить через закон ради «высокой» цели. "
@@ -856,7 +959,8 @@ def originality_scores(text: str) -> tuple[int, int]:
 def dynamic_feedback(lang: str, criteria: list[CriterionScore], errors: list[ErrorSpan]) -> Feedback:
     lang_name = "казахском" if lang == "kz" else "русском"
     total = sum(c.score for c in criteria)
-    summary = f"Работа написана на {lang_name} языке. Итог: {total} из {MAX_TOTAL} баллов."
+    max_total = sum(c.max_score for c in criteria)
+    summary = f"Работа написана на {lang_name} языке. Итог: {total} из {max_total} баллов."
     ranked = sorted(criteria, key=lambda c: c.score / c.max_score)
     weakest = ranked[0]
     if weakest.score / weakest.max_score < 0.8:
@@ -892,13 +996,23 @@ async def health() -> dict:
 
 @app.get("/v1/config")
 async def config() -> dict:
-    """Demo configuration: formats, subject profiles, rubric matrix and sample library."""
+    """Demo configuration: formats, ENT subjects, rubric matrix and sample library."""
     return {
         "formats": [{"id": k, **v} for k, v in FORMATS.items()],
-        "profiles": [{"id": k, **v} for k, v in PROFILES.items()],
-        "rubrics": {p: {f: rubric_definition(p, f) for f in FORMATS} for p in PROFILES},
+        "subjects": [
+            {
+                "id": k,
+                "label": v["label"],
+                "family": v["family"],
+                "icon": v["icon"],
+                "hint": v["hint"],
+                "emphasis": FAMILIES[v["family"]]["emphasis"],
+            }
+            for k, v in SUBJECTS.items()
+        ],
+        "rubrics": {subj: {f: rubric_definition(subj, f) for f in FORMATS} for subj in SUBJECTS},
         "samples": [
-            {k: s[k] for k in ("id", "lang", "label", "short", "topic", "exam_type", "profile", "text", "words")}
+            {k: s[k] for k in ("id", "lang", "label", "short", "topic", "exam_type", "subject", "text", "words")}
             for s in SAMPLES
         ],
     }
@@ -910,16 +1024,20 @@ async def evaluate(req: EvaluateRequest) -> EvaluateResponse:
 
     text = req.text
     lang, lang_info = detect_language(text)
-    errors = find_errors(text, lang, req.subject_profile)
-    rubric = rubric_definition(req.subject_profile, req.exam_type)
+    family = SUBJECTS[req.subject]["family"]
+    errors = find_errors(text, lang, family)
+    rubric = rubric_definition(req.subject, req.exam_type, req.weights)
+    default_pts = RUBRIC_WEIGHTS[family][req.exam_type]
+    custom = bool(req.weights) and [c["max_score"] for c in rubric] != default_pts
 
     sample = SAMPLE_BY_TEXT.get(_norm(text))
-    preset = sample if sample and sample["profile"] == req.subject_profile else None
+    # A curated sample result applies to every subject of the same rubric family.
+    preset = sample if sample and SUBJECTS[sample["subject"]]["family"] == family else None
     n_literacy = sum(1 for e in errors if e.criterion == "literacy")
 
     if preset:
         # Curated showcase result; if the user switched the exam format, points are rescaled to the new weights.
-        base_max = {c["id"]: c["max_score"] for c in rubric_definition(preset["profile"], preset["exam_type"])}
+        base_max = {c["id"]: c["max_score"] for c in rubric_definition(preset["subject"], preset["exam_type"])}
         scores = [round(preset["scores"][c["id"]] / base_max[c["id"]] * c["max_score"]) for c in rubric]
         comments = [preset["comments"][c["id"]] for c in rubric]
         originality, ai_prob = preset["originality"], preset["ai"]
@@ -930,6 +1048,7 @@ async def evaluate(req: EvaluateRequest) -> EvaluateResponse:
 
     criteria = [CriterionScore(score=s, comment=cm, **c) for c, s, cm in zip(rubric, scores, comments)]
     total = sum(c.score for c in criteria)
+    max_total = sum(c.max_score for c in criteria)
 
     if preset:
         feedback = Feedback(summary=preset["summary"], strengths=preset["strengths"], recommendations=preset["recommendations"])
@@ -955,13 +1074,14 @@ async def evaluate(req: EvaluateRequest) -> EvaluateResponse:
         language_detection=lang_info,
         exam_type=req.exam_type,
         exam_type_label=FORMATS[req.exam_type]["label"],
-        subject_profile=req.subject_profile,
-        subject_profile_label=PROFILES[req.subject_profile]["label"],
+        subject=req.subject,
+        subject_label=SUBJECTS[req.subject]["label"],
         sample_id=sample["id"] if sample else None,
         rubric=Rubric(
-            max_score=MAX_TOTAL,
+            max_score=max_total,
             total_score=total,
-            percent=round(total / MAX_TOTAL * 100),
+            percent=round(total / max_total * 100),
+            custom_weights=custom,
             criteria=criteria,
         ),
         originality=Originality(

@@ -57,6 +57,7 @@
 
   /* Progress bars */
   .bar-fill { transition: width 1s cubic-bezier(.2,.7,.2,1); }
+  .seg { transition: flex-grow .9s cubic-bezier(.2,.7,.2,1); }
   .bar-fill-fast { transition: width .35s cubic-bezier(.2,.7,.2,1), background-color .3s; }
   .ring-fill { transition: stroke-dashoffset 1s cubic-bezier(.2,.7,.2,1), stroke .3s; }
 
@@ -149,8 +150,8 @@
       </div>
       <div class="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-400">Формат экзамена</div>
       <div id="tracks" role="radiogroup" aria-label="Формат экзамена" class="grid gap-2.5 sm:grid-cols-3 lg:grid-cols-1"></div>
-      <div class="mb-1.5 mt-4 text-[11px] font-bold uppercase tracking-wide text-slate-400">Предметный профиль</div>
-      <div id="profiles" role="radiogroup" aria-label="Предметный профиль" class="flex flex-wrap gap-2"></div>
+      <div class="mb-1.5 mt-4 text-[11px] font-bold uppercase tracking-wide text-slate-400">Предмет ЕНТ</div>
+      <div id="subjects" role="radiogroup" aria-label="Предмет ЕНТ" class="flex flex-wrap gap-1.5"></div>
       <div id="trackInfo" class="mt-4 rounded-xl border border-slate-100 bg-slate-50 p-3.5"></div>
     </div>
 
@@ -161,9 +162,9 @@
           <span class="flex h-6 w-6 items-center justify-center rounded-lg bg-indigo-50 text-xs text-indigo-600">2</span>
           Работа ученика
         </h2>
-        <span class="text-xs text-slate-400">Библиотека примеров · 6 работ KZ / RU</span>
+        <span class="text-xs text-slate-400">Примеры работ KZ / RU</span>
       </div>
-      <div id="samples" role="group" aria-label="Библиотека примеров" class="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-3"></div>
+      <div id="samples" role="group" aria-label="Библиотека примеров" class="mb-3 flex flex-wrap gap-1.5"></div>
 
       <div class="relative">
         <textarea id="essay" spellcheck="false"
@@ -262,7 +263,7 @@ const ERR_STYLE = {
 const KZ_RE = /[әғқңөұүһі]/i;
 
 const state = {
-  config: null, track: 'ent_extended', profile: 'humanities', sampleId: null, loading: false, teacher: true, tab: 'eval',
+  config: null, track: 'ent_extended', subject: 'kz_history', weightsEdit: false, customWeights: null, sampleId: null, loading: false, teacher: true, tab: 'eval',
   text: '', data: null, scores: [], aiScores: [], saved: false, datasetCount: 0, feedbackRecord: null
 };
 
@@ -293,7 +294,7 @@ $('#teacherToggle').addEventListener('click', () => setTeacher(!state.teacher));
 const skeletons = (n, h) => Array.from({ length: n }, () => `<div class="skeleton ${h}"></div>`).join('');
 const cfg = () => state.config;
 const curFormat = () => cfg().formats.find(f => f.id === state.track);
-const curProfile = () => cfg().profiles.find(p => p.id === state.profile);
+const curSubject = () => cfg().subjects.find(p => p.id === state.subject);
 
 function renderTracks() {
   const box = $('#tracks');
@@ -314,30 +315,67 @@ function renderTracks() {
   icons();
 }
 
-function renderProfiles() {
-  const box = $('#profiles');
-  if (!cfg()) { box.innerHTML = skeletons(3, 'h-9 w-32 rounded-full'); return; }
-  box.innerHTML = cfg().profiles.map(p => {
-    const on = p.id === state.profile;
-    return `<button type="button" role="radio" aria-checked="${on}" data-profile="${p.id}" tabindex="${on ? 0 : -1}" title="${esc(p.hint)}"
-      class="focus-ring flex items-center gap-2 rounded-full border px-3.5 py-2 text-xs font-bold shadow-sm transition ${on ? 'border-indigo-600 bg-indigo-600 text-white shadow-md' : 'border-slate-200 bg-white text-slate-600 hover:border-indigo-300 hover:text-indigo-700'}">
-      <i data-lucide="${p.icon}" class="h-3.5 w-3.5"></i>${esc(p.short)}</button>`;
+function renderSubjects() {
+  const box = $('#subjects');
+  if (!cfg()) { box.innerHTML = skeletons(10, 'inline-block h-7 w-24 rounded-full'); return; }
+  box.innerHTML = cfg().subjects.map(p => {
+    const on = p.id === state.subject;
+    return `<button type="button" role="radio" aria-checked="${on}" data-subject="${p.id}" tabindex="${on ? 0 : -1}" title="${esc(p.hint)}"
+      class="focus-ring rounded-full border px-3 py-1.5 text-xs font-semibold transition ${on ? 'border-indigo-600 bg-indigo-600 text-white shadow-md' : 'border-slate-200 bg-white text-slate-600 shadow-sm hover:border-indigo-300 hover:text-indigo-700'}">${esc(p.label)}</button>`;
   }).join('');
-  icons();
 }
 
-function renderRubricPreview() {
+/* ---- rubric weights (editable max points per criterion) ---- */
+const baseRows = () => cfg().rubrics[state.subject][state.track];
+const sumRows = rows => rows.reduce((a, r) => a + r.max_score, 0);
+function effectiveRows() {
+  const base = baseRows(), cw = state.customWeights;
+  if (!cw) return base;
+  const total = base.reduce((a, r) => a + cw[r.id], 0);
+  const sorted = base.map(r => cw[r.id]).sort((a, b) => b - a), varied = new Set(sorted).size > 1;
+  return base.map(r => ({ ...r, max_score: cw[r.id], weight_percent: Math.round(cw[r.id] / total * 100), key: varied && cw[r.id] >= sorted[1] }));
+}
+function customWeightsPayload() {
+  const cw = state.customWeights; if (!cw || !cfg()) return null;
+  return baseRows().some(r => cw[r.id] !== r.max_score) ? { ...cw } : null;
+}
+function stepWeight(id, d) {
+  const cw = state.customWeights || Object.fromEntries(baseRows().map(r => [r.id, r.max_score]));
+  const v = cw[id] + d; if (v < 1 || v > 30) return;
+  state.customWeights = { ...cw, [id]: v };
+  renderRubricPreview(false);
+}
+function normalizeTo50() {
+  const rows = effectiveRows(), total = sumRows(rows), raw = rows.map(r => r.max_score * 50 / total);
+  const out = raw.map(x => Math.min(30, Math.max(1, Math.floor(x))));
+  const order = raw.map((x, i) => [x - Math.floor(x), i]).sort((a, b) => b[0] - a[0]).map(x => x[1]);
+  let diff = 50 - out.reduce((a, b) => a + b, 0);
+  for (let k = 0; diff !== 0 && k < 500; k++) {
+    const i = diff > 0 ? order[k % order.length] : order[order.length - 1 - (k % order.length)];
+    if (diff > 0 && out[i] < 30) { out[i]++; diff--; } else if (diff < 0 && out[i] > 1) { out[i]--; diff++; }
+  }
+  state.customWeights = Object.fromEntries(rows.map((r, i) => [r.id, out[i]]));
+  renderRubricPreview(false);
+}
+function resetCustomWeights() { state.customWeights = null; }
+
+function renderRubricPreview(animate = true) {
   const box = $('#trackInfo');
   if (!cfg()) { box.innerHTML = skeletons(4, 'h-4 mb-2'); return; }
-  const f = curFormat(), p = curProfile(), rows = cfg().rubrics[state.profile][state.track];
+  const f = curFormat(), p = curSubject(), rows = effectiveRows(), sum = sumRows(rows);
+  const edit = state.weightsEdit, custom = !!customWeightsPayload(), sumOk = sum === 50;
+  const stepBtn = (r, d) => `<button type="button" data-wstep="${r.id}:${d}" aria-label="${d > 0 ? 'Увеличить' : 'Уменьшить'} максимум баллов: ${esc(r.name)}" ${(d < 0 ? r.max_score <= 1 : r.max_score >= 30) ? 'disabled' : ''}
+      class="focus-ring flex h-6 w-6 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-600 shadow-sm transition hover:border-indigo-300 hover:text-indigo-700 active:scale-90 disabled:cursor-not-allowed disabled:opacity-30"><i data-lucide="${d > 0 ? 'plus' : 'minus'}" class="h-3.5 w-3.5"></i></button>`;
   box.innerHTML = `
-    <div class="mb-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+    <div class="mb-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
       <div class="text-xs font-bold text-slate-700">Рубрика: ${esc(p.label)}</div>
-      <div class="text-[11px] font-semibold text-slate-400">5 критериев · ${rows.reduce((a, r) => a + r.max_score, 0)} баллов</div>
+      <button type="button" data-wtoggle aria-pressed="${edit}"
+        class="focus-ring inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${edit ? 'border-indigo-300 bg-indigo-50 text-indigo-700' : 'border-slate-200 bg-white text-slate-500 hover:border-indigo-300 hover:text-indigo-700'}">
+        <i data-lucide="${edit ? 'check' : 'sliders-horizontal'}" class="h-3.5 w-3.5"></i>${edit ? 'Готово' : 'Настроить веса'}</button>
     </div>
-    <p class="mb-3 text-[11px] leading-snug text-slate-500">Фокус формата: <b class="text-slate-600">${esc(f.focus)}</b> · Фокус профиля: <b class="text-slate-600">${esc(p.emphasis)}</b></p>
+    <p class="mb-3 text-[11px] leading-snug text-slate-500">Фокус формата: <b class="text-slate-600">${esc(f.focus)}</b> · Фокус предмета: <b class="text-slate-600">${esc(p.emphasis)}</b>${custom ? ' · <b class="text-amber-600">веса изменены вручную</b>' : ''}</p>
     <div class="mb-1 flex h-2.5 overflow-hidden rounded-full bg-slate-200">
-      ${rows.map((r, i) => `<div class="${SEG_COLORS[i]} h-full w-0 bar-fill" data-w="${r.weight_percent}" title="${esc(r.name)} — ${r.weight_percent}%"></div>`).join('')}
+      ${rows.map((r, i) => `<div class="seg ${SEG_COLORS[i]} h-full" style="flex:${animate ? 0 : r.max_score} 1 0%;min-width:0" data-g="${r.max_score}" title="${esc(r.name)} — ${r.weight_percent}%"></div>`).join('')}
     </div>
     <div class="divide-y divide-slate-200/70">${rows.map((r, i) => `
       <div class="flex items-start gap-2.5 py-2">
@@ -346,31 +384,43 @@ function renderRubricPreview() {
           <div class="flex flex-wrap items-center gap-1.5"><span class="text-xs font-bold text-slate-800">${esc(r.name)}</span>
             ${r.key ? '<span class="rounded-full bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-amber-700">ключевой</span>' : ''}</div>
           <p class="text-[11px] leading-snug text-slate-500">${esc(r.description)}</p></div>
-        <div class="shrink-0 text-right leading-tight"><div class="flex items-center justify-end gap-1.5"><span class="h-2 w-2 rounded-full ${SEG_COLORS[i]}"></span><span class="font-heading text-sm font-extrabold text-slate-800">${r.weight_percent}%</span></div>
-          <div class="text-[10px] font-semibold text-slate-400">до ${r.max_score} б.</div></div>
-      </div>`).join('')}</div>`;
+        ${edit ? `<div class="flex shrink-0 items-center gap-1">${stepBtn(r, -1)}
+            <div class="w-9 text-center leading-tight"><div class="font-heading text-sm font-extrabold text-slate-800">${r.max_score}</div><div class="text-[10px] font-semibold text-slate-400">${r.weight_percent}%</div></div>${stepBtn(r, 1)}</div>`
+        : `<div class="shrink-0 text-right leading-tight"><div class="flex items-center justify-end gap-1.5"><span class="h-2 w-2 rounded-full ${SEG_COLORS[i]}"></span><span class="font-heading text-sm font-extrabold text-slate-800">${r.weight_percent}%</span></div>
+          <div class="text-[10px] font-semibold text-slate-400">до ${r.max_score} б.</div></div>`}
+      </div>`).join('')}</div>
+    <div class="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg px-3 py-2 ${sumOk ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'}">
+      <span class="text-xs font-bold">Сумма баллов: ${sum}${sumOk ? ' ✓' : ` · максимум работы — ${sum} б.`}</span>
+      ${edit ? `<span class="flex gap-1.5">
+        ${!sumOk ? '<button type="button" data-wnorm class="focus-ring rounded-md bg-white px-2 py-1 text-[11px] font-bold text-amber-800 shadow-sm ring-1 ring-amber-200 transition hover:bg-amber-100">Привести к 50</button>' : ''}
+        ${custom ? '<button type="button" data-wreset class="focus-ring rounded-md bg-white px-2 py-1 text-[11px] font-bold text-slate-600 shadow-sm ring-1 ring-slate-200 transition hover:bg-slate-100">Сбросить</button>' : ''}</span>` : ''}
+    </div>`;
   icons();
-  requestAnimationFrame(() => requestAnimationFrame(() => box.querySelectorAll('[data-w]').forEach(el => el.style.width = el.dataset.w + '%')));
+  requestAnimationFrame(() => requestAnimationFrame(() => box.querySelectorAll('.seg').forEach(el => el.style.flexGrow = el.dataset.g)));
 }
+$('#trackInfo').addEventListener('click', e => {
+  const t = e.target.closest('[data-wtoggle],[data-wstep],[data-wnorm],[data-wreset]');
+  if (!t || !cfg()) return;
+  let focusSel = null;
+  if ('wtoggle' in t.dataset) { state.weightsEdit = !state.weightsEdit; focusSel = '[data-wtoggle]'; renderRubricPreview(false); }
+  else if (t.dataset.wstep) { const [id, d] = t.dataset.wstep.split(':'); focusSel = `[data-wstep="${t.dataset.wstep}"]`; stepWeight(id, +d); }
+  else if ('wnorm' in t.dataset) { normalizeTo50(); focusSel = '[data-wtoggle]'; }
+  else if ('wreset' in t.dataset) { resetCustomWeights(); renderRubricPreview(false); focusSel = '[data-wtoggle]'; }
+  const again = focusSel && $('#trackInfo').querySelector(focusSel);
+  if (again && !again.disabled) again.focus(); else if (focusSel) { const tg = $('#trackInfo').querySelector('[data-wtoggle]'); tg && tg.focus(); }
+});
 
 function renderSamples() {
   const box = $('#samples');
-  if (!cfg()) { box.innerHTML = skeletons(6, 'h-[64px] rounded-xl'); return; }
+  if (!cfg()) { box.innerHTML = skeletons(6, 'inline-block h-8 w-28 rounded-full'); return; }
   box.innerHTML = cfg().samples.map(s => {
     const on = s.id === state.sampleId, kz = s.lang === 'kz';
     return `<button type="button" data-sample="${s.id}" aria-pressed="${on}" title="${esc(s.topic)} · ${s.words} слов"
-      class="focus-ring group rounded-xl border p-2.5 text-left shadow-sm transition hover:shadow-md ${on ? 'border-indigo-500 bg-indigo-50/70 ring-2 ring-indigo-200' : 'border-slate-200 bg-white hover:border-indigo-300'}">
-      <span class="flex items-center gap-1.5">
-        <span class="rounded px-1.5 py-0.5 text-[10px] font-bold ${kz ? 'bg-sky-100 text-sky-700' : 'bg-rose-100 text-rose-700'}">${s.lang.toUpperCase()}</span>
-        <span class="text-slate-300">•</span>
-        <span class="font-heading text-[13px] font-bold ${on ? 'text-indigo-700' : 'text-slate-800'}">${esc(s.short)}</span></span>
-      <span class="mt-1 block truncate text-[11px] text-slate-500">${esc(s.topic)}</span>
-      <span class="mt-0.5 block text-[10px] font-semibold text-slate-400">${s.words} слов</span>
-    </button>`;
+      class="focus-ring whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-semibold shadow-sm transition ${on ? 'border-indigo-600 bg-indigo-600 text-white shadow-md' : 'border-slate-200 bg-white text-slate-600 hover:border-indigo-300 hover:text-indigo-700'}"><span class="font-bold ${on ? 'text-indigo-100' : kz ? 'text-sky-600' : 'text-rose-600'}">${s.lang.toUpperCase()}</span> <span class="${on ? 'text-indigo-300' : 'text-slate-300'}">•</span> ${esc(s.short)}</button>`;
   }).join('');
 }
 
-function renderLeft() { renderTracks(); renderProfiles(); renderRubricPreview(); renderSamples(); }
+function renderLeft() { renderTracks(); renderSubjects(); renderRubricPreview(); renderSamples(); }
 
 function radioNav(box, attr, items, getCur, setCur) {
   box.addEventListener('keydown', e => {
@@ -381,16 +431,12 @@ function radioNav(box, attr, items, getCur, setCur) {
     box.querySelector(`[${attr}="${getCur()}"]`).focus();
   });
 }
-$('#tracks').addEventListener('click', e => {
-  const b = e.target.closest('[data-track]'); if (!b) return;
-  state.track = b.dataset.track; renderTracks(); renderRubricPreview();
-});
-$('#profiles').addEventListener('click', e => {
-  const b = e.target.closest('[data-profile]'); if (!b) return;
-  state.profile = b.dataset.profile; renderProfiles(); renderRubricPreview();
-});
-radioNav($('#tracks'), 'data-track', () => cfg().formats, () => state.track, v => { state.track = v; renderTracks(); renderRubricPreview(); });
-radioNav($('#profiles'), 'data-profile', () => cfg().profiles, () => state.profile, v => { state.profile = v; renderProfiles(); renderRubricPreview(); });
+function setTrack(v) { state.track = v; resetCustomWeights(); renderTracks(); renderRubricPreview(); }
+function setSubject(v) { state.subject = v; resetCustomWeights(); renderSubjects(); renderRubricPreview(); }
+$('#tracks').addEventListener('click', e => { const b = e.target.closest('[data-track]'); if (b) setTrack(b.dataset.track); });
+$('#subjects').addEventListener('click', e => { const b = e.target.closest('[data-subject]'); if (b) setSubject(b.dataset.subject); });
+radioNav($('#tracks'), 'data-track', () => cfg().formats, () => state.track, setTrack);
+radioNav($('#subjects'), 'data-subject', () => cfg().subjects, () => state.subject, setSubject);
 
 const essay = $('#essay');
 function updateInputMeta() {
@@ -419,7 +465,8 @@ essay.addEventListener('input', () => {
 });
 function loadSample(id) {
   const s = cfg() && cfg().samples.find(x => x.id === id); if (!s) return;
-  state.sampleId = s.id; state.track = s.exam_type; state.profile = s.profile;
+  if (state.track !== s.exam_type || state.subject !== s.subject) resetCustomWeights();
+  state.sampleId = s.id; state.track = s.exam_type; state.subject = s.subject;
   essay.value = s.text; essay.scrollTop = 0;
   renderLeft(); updateInputMeta();
   essay.classList.add('ring-4', 'ring-indigo-100', 'border-indigo-400');
@@ -482,7 +529,7 @@ async function evaluate() {
   try {
     const res = await fetch('/v1/evaluate', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, exam_type: state.track, subject_profile: state.profile })
+      body: JSON.stringify({ text, exam_type: state.track, subject: state.subject, ...(customWeightsPayload() ? { weights: customWeightsPayload() } : {}) })
     });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const data = await res.json();
@@ -582,7 +629,8 @@ function renderEvalTab(body) {
         <div class="flex flex-wrap items-center gap-2">
           <span class="inline-flex items-center gap-1.5 rounded-full ${langCls} px-2.5 py-1 text-xs font-bold"><i data-lucide="languages" class="h-3.5 w-3.5"></i>${langName}</span>
           <span class="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600">${esc(track)}</span>
-          <span class="inline-flex items-center gap-1.5 rounded-full bg-violet-50 px-2.5 py-1 text-xs font-semibold text-violet-700 ring-1 ring-violet-200"><i data-lucide="${((cfg() && cfg().profiles.find(p => p.id === d.subject_profile)) || {}).icon || 'book-open'}" class="h-3.5 w-3.5"></i>${esc(d.subject_profile_label)}</span>
+          <span class="inline-flex items-center gap-1.5 rounded-full bg-violet-50 px-2.5 py-1 text-xs font-semibold text-violet-700 ring-1 ring-violet-200"><i data-lucide="${((cfg() && cfg().subjects.find(p => p.id === d.subject)) || {}).icon || 'book-open'}" class="h-3.5 w-3.5"></i>${esc(d.subject_label)}</span>
+          ${d.rubric.custom_weights ? `<span class="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-700 ring-1 ring-amber-200"><i data-lucide="sliders-horizontal" class="h-3.5 w-3.5"></i>Веса настроены · Σ ${d.rubric.max_score}</span>` : ''}
           <span class="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-500">уверенность ${Math.round(d.language_detection.confidence * 100)}%</span>
         </div>
         <div class="flex flex-wrap items-baseline gap-x-2">
@@ -838,7 +886,7 @@ function renderJsonTab(body) {
       <button type="button" id="copyJson" class="focus-ring flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 shadow-sm transition hover:border-indigo-300 hover:text-indigo-700"><i data-lucide="copy" class="h-3.5 w-3.5"></i> Копировать</button>
     </div>
     <div class="grid gap-0 border-b border-slate-100 bg-slate-50/60 px-5 py-3 text-xs sm:grid-cols-2">
-      <div><span class="font-semibold text-slate-500">Request</span> <code class="ml-1 font-mono text-slate-700">{"text": "…", "exam_type": "${esc(state.data.exam_type)}", "subject_profile": "${esc(state.data.subject_profile)}"}</code></div>
+      <div><span class="font-semibold text-slate-500">Request</span> <code class="ml-1 font-mono text-slate-700">{"text": "…", "exam_type": "${esc(state.data.exam_type)}", "subject": "${esc(state.data.subject)}"}</code></div>
       <div class="sm:text-right"><span class="font-semibold text-slate-500">Content-Type</span> <code class="ml-1 font-mono text-slate-700">application/json</code></div>
     </div>
     <pre class="max-h-[640px] overflow-auto p-5 font-mono text-[12.5px] leading-6 text-slate-700">${highlightJSON(payload)}</pre>
