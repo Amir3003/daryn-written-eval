@@ -21,6 +21,7 @@
 <script src="https://unpkg.com/lucide@0.294.0/dist/umd/lucide.min.js"></script>
 <style>
   html, body { color-scheme: only light; background-color: #F8FAFC; color: #0F172A; }
+  html, body { overflow-x: clip; } /* invisible tooltip pseudo-elements must never create a horizontal scrollbar */
   body { font-family: Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
   h1, h2, h3, .font-heading { font-family: "Plus Jakarta Sans", sans-serif; }
 
@@ -137,18 +138,20 @@
   <!-- ============ LEFT COLUMN ============ -->
   <section class="min-w-0 space-y-5 lg:col-span-5">
 
-    <!-- Exam track -->
+    <!-- Exam format & subject profile -->
     <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-      <div class="mb-3 flex items-center justify-between">
+      <div class="mb-3 flex items-center justify-between gap-2">
         <h2 class="flex items-center gap-2 font-heading text-sm font-bold text-slate-800">
           <span class="flex h-6 w-6 items-center justify-center rounded-lg bg-indigo-50 text-xs text-indigo-600">1</span>
-          Формат экзамена
+          Формат экзамена и профиль
         </h2>
-        <span class="text-xs text-slate-400">Рубрика подбирается автоматически</span>
+        <span class="hidden text-xs text-slate-400 sm:inline">Рубрика подбирается автоматически</span>
       </div>
+      <div class="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-400">Формат экзамена</div>
       <div id="tracks" role="radiogroup" aria-label="Формат экзамена" class="grid gap-2.5 sm:grid-cols-3 lg:grid-cols-1"></div>
-
-      <div id="trackInfo" class="mt-3 rounded-xl border border-slate-100 bg-slate-50 p-3.5"></div>
+      <div class="mb-1.5 mt-4 text-[11px] font-bold uppercase tracking-wide text-slate-400">Предметный профиль</div>
+      <div id="profiles" role="radiogroup" aria-label="Предметный профиль" class="flex flex-wrap gap-2"></div>
+      <div id="trackInfo" class="mt-4 rounded-xl border border-slate-100 bg-slate-50 p-3.5"></div>
     </div>
 
     <!-- Text input -->
@@ -158,20 +161,14 @@
           <span class="flex h-6 w-6 items-center justify-center rounded-lg bg-indigo-50 text-xs text-indigo-600">2</span>
           Работа ученика
         </h2>
-        <div class="flex items-center gap-2">
-          <button type="button" id="loadKz" class="focus-ring flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-sm transition hover:border-indigo-300 hover:text-indigo-700 hover:shadow-md">
-            <span class="rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-bold text-sky-700">KZ</span> Load KZ Sample
-          </button>
-          <button type="button" id="loadRu" class="focus-ring flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-sm transition hover:border-indigo-300 hover:text-indigo-700 hover:shadow-md">
-            <span class="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-700">RU</span> Load RU Sample
-          </button>
-        </div>
+        <span class="text-xs text-slate-400">Библиотека примеров · 6 работ KZ / RU</span>
       </div>
+      <div id="samples" role="group" aria-label="Библиотека примеров" class="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-3"></div>
 
       <div class="relative">
         <textarea id="essay" spellcheck="false"
-          class="focus-ring min-h-[300px] w-full resize-y rounded-xl border border-slate-200 bg-slate-50/60 p-4 text-[15px] leading-relaxed text-slate-800 shadow-inner transition placeholder:text-slate-400 focus:border-indigo-400 focus:bg-white focus:outline-none focus:ring-4 focus:ring-indigo-100"
-          placeholder="Вставьте текст работы на казахском или русском языке — или загрузите пример кнопками выше…"></textarea>
+          class="focus-ring min-h-[320px] w-full resize-y rounded-xl border border-slate-200 bg-slate-50/60 p-4 text-[15px] leading-relaxed text-slate-800 shadow-inner transition placeholder:text-slate-400 focus:border-indigo-400 focus:bg-white focus:outline-none focus:ring-4 focus:ring-indigo-100"
+          placeholder="Вставьте текст работы на казахском или русском языке — или выберите пример из библиотеки выше…"></textarea>
       </div>
 
       <div class="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
@@ -250,34 +247,22 @@
 /* ===================================================================
    Data & state
    =================================================================== */
-const SAMPLES = {
-  ru: "Проблема экологии в наше время очень важна. Заводы выбарасывают много вредных веществ в атмосферу. Я считаю что мы должны береч нашу природу.",
-  kz: "Қазіргі таңда экология мәселесі өте маңызды. Зауыттар ауаға көптеген зиянды заттарды шығарадды. Менің оймша біз табиғатты қорғауымыз керек."
-};
-
-const TRACKS = [
-  { id: 'ent_essay', title: 'ЕНТ', sub: 'Эссе / Аргументация', icon: 'landmark',
-    desc: 'Тезис → аргументы → вывод. Максимальный вес у аргументации и логики изложения.' },
-  { id: 'nis_bil_creative', title: 'НИШ / БИЛ', sub: 'Творческое письмо', icon: 'feather',
-    desc: 'Оригинальность идеи, образность языка и богатство лексики.' },
-  { id: 'open_question', title: 'Открытый вопрос', sub: 'Развёрнутый ответ', icon: 'help-circle',
-    desc: 'Точность ответа по существу вопроса и краткость формулировок.' }
-];
-
-const CRITERIA_NAMES = ['Соответствие теме', 'Структура и логика', 'Аргументация', 'Грамотность', 'Лексика'];
-const CRITERIA_ICONS = ['target', 'git-branch', 'scale', 'spell-check', 'book-open'];
+const SEG_COLORS = ['bg-indigo-500', 'bg-violet-500', 'bg-sky-500', 'bg-emerald-500', 'bg-amber-500'];
+const CRIT_ICONS = { relevance: 'target', thesis: 'pen-line', structure: 'git-branch', literacy: 'spell-check', lexicon: 'book-open',
+  facts: 'history', argumentation: 'scale', terminology: 'microscope', logic: 'git-merge', completeness: 'layers' };
 
 const ERR_STYLE = {
   spelling:    { cls: 'bg-rose-100 text-rose-800 decoration-rose-500', chip: 'bg-rose-50 text-rose-700 ring-rose-200' },
   grammar:     { cls: 'bg-rose-100 text-rose-800 decoration-rose-500', chip: 'bg-rose-50 text-rose-700 ring-rose-200' },
   punctuation: { cls: 'bg-amber-100 text-amber-900 decoration-amber-500', chip: 'bg-amber-50 text-amber-700 ring-amber-200' },
+  terminology: { cls: 'bg-violet-100 text-violet-800 decoration-violet-500', chip: 'bg-violet-50 text-violet-700 ring-violet-200' },
   style:       { cls: 'bg-indigo-100 text-indigo-800 decoration-indigo-400', chip: 'bg-indigo-50 text-indigo-700 ring-indigo-200' }
 };
 
 const KZ_RE = /[әғқңөұүһі]/i;
 
 const state = {
-  track: 'ent_essay', loading: false, teacher: true, tab: 'eval',
+  config: null, track: 'ent_extended', profile: 'humanities', sampleId: null, loading: false, teacher: true, tab: 'eval',
   text: '', data: null, scores: [], aiScores: [], saved: false, datasetCount: 0, feedbackRecord: null
 };
 
@@ -305,43 +290,107 @@ $('#teacherToggle').addEventListener('click', () => setTeacher(!state.teacher));
 /* ===================================================================
    Left column: tracks, text input
    =================================================================== */
+const skeletons = (n, h) => Array.from({ length: n }, () => `<div class="skeleton ${h}"></div>`).join('');
+const cfg = () => state.config;
+const curFormat = () => cfg().formats.find(f => f.id === state.track);
+const curProfile = () => cfg().profiles.find(p => p.id === state.profile);
+
 function renderTracks() {
-  $('#tracks').innerHTML = TRACKS.map(t => {
+  const box = $('#tracks');
+  if (!cfg()) { box.innerHTML = skeletons(3, 'h-[62px] rounded-xl'); return; }
+  box.innerHTML = cfg().formats.map(t => {
     const on = t.id === state.track;
-    return `<button type="button" role="radio" aria-checked="${on}" data-track="${t.id}"
-      class="focus-ring group relative flex items-center gap-3 rounded-xl border p-3 text-left shadow-sm transition hover:shadow-md ${on ? 'border-indigo-500 bg-indigo-50/60 ring-2 ring-indigo-200' : 'border-slate-200 bg-white hover:border-indigo-300'}">
+    return `<button type="button" role="radio" aria-checked="${on}" data-track="${t.id}" tabindex="${on ? 0 : -1}"
+      class="focus-ring group relative flex items-center gap-3 rounded-xl border p-3 pr-8 text-left shadow-sm transition hover:shadow-md ${on ? 'border-indigo-500 bg-indigo-50/60 ring-2 ring-indigo-200' : 'border-slate-200 bg-white hover:border-indigo-300'}">
       <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${on ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-500 group-hover:text-indigo-600'} transition">
         <i data-lucide="${t.icon}" class="h-[18px] w-[18px]"></i></span>
       <span class="min-w-0 leading-tight">
-        <span class="block font-heading text-sm font-bold ${on ? 'text-indigo-700' : 'text-slate-800'}">${t.title}</span>
-        <span class="block truncate text-[11px] text-slate-500">${t.sub}</span></span>
+        <span class="block font-heading text-[13px] font-bold ${on ? 'text-indigo-700' : 'text-slate-800'}">${esc(t.title)}</span>
+        <span class="mt-0.5 block text-[11px] text-slate-500">${esc(t.focus)}</span></span>
       <span class="absolute right-2.5 top-2.5 flex h-4 w-4 items-center justify-center rounded-full border ${on ? 'border-indigo-600 bg-indigo-600' : 'border-slate-300 bg-white'}">
         ${on ? '<span class="h-1.5 w-1.5 rounded-full bg-white"></span>' : ''}</span>
     </button>`;
   }).join('');
-  const t = TRACKS.find(x => x.id === state.track);
-  $('#trackInfo').innerHTML = `
-    <div class="mb-2 flex items-center justify-between">
-      <div class="text-xs font-bold text-slate-700">Рубрика оценивания · 5 критериев × 10 = 50 баллов</div>
-    </div>
-    <p class="mb-2.5 text-xs text-slate-500">${t.desc}</p>
-    <div class="flex flex-wrap gap-1.5">${CRITERIA_NAMES.map((n, i) => `
-      <span class="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 ring-1 ring-slate-200">
-        <i data-lucide="${CRITERIA_ICONS[i]}" class="h-3 w-3 text-indigo-500"></i>${n}</span>`).join('')}</div>`;
   icons();
+}
+
+function renderProfiles() {
+  const box = $('#profiles');
+  if (!cfg()) { box.innerHTML = skeletons(3, 'h-9 w-32 rounded-full'); return; }
+  box.innerHTML = cfg().profiles.map(p => {
+    const on = p.id === state.profile;
+    return `<button type="button" role="radio" aria-checked="${on}" data-profile="${p.id}" tabindex="${on ? 0 : -1}" title="${esc(p.hint)}"
+      class="focus-ring flex items-center gap-2 rounded-full border px-3.5 py-2 text-xs font-bold shadow-sm transition ${on ? 'border-indigo-600 bg-indigo-600 text-white shadow-md' : 'border-slate-200 bg-white text-slate-600 hover:border-indigo-300 hover:text-indigo-700'}">
+      <i data-lucide="${p.icon}" class="h-3.5 w-3.5"></i>${esc(p.short)}</button>`;
+  }).join('');
+  icons();
+}
+
+function renderRubricPreview() {
+  const box = $('#trackInfo');
+  if (!cfg()) { box.innerHTML = skeletons(4, 'h-4 mb-2'); return; }
+  const f = curFormat(), p = curProfile(), rows = cfg().rubrics[state.profile][state.track];
+  box.innerHTML = `
+    <div class="mb-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+      <div class="text-xs font-bold text-slate-700">Рубрика: ${esc(p.label)}</div>
+      <div class="text-[11px] font-semibold text-slate-400">5 критериев · ${rows.reduce((a, r) => a + r.max_score, 0)} баллов</div>
+    </div>
+    <p class="mb-3 text-[11px] leading-snug text-slate-500">Фокус формата: <b class="text-slate-600">${esc(f.focus)}</b> · Фокус профиля: <b class="text-slate-600">${esc(p.emphasis)}</b></p>
+    <div class="mb-1 flex h-2.5 overflow-hidden rounded-full bg-slate-200">
+      ${rows.map((r, i) => `<div class="${SEG_COLORS[i]} h-full w-0 bar-fill" data-w="${r.weight_percent}" title="${esc(r.name)} — ${r.weight_percent}%"></div>`).join('')}
+    </div>
+    <div class="divide-y divide-slate-200/70">${rows.map((r, i) => `
+      <div class="flex items-start gap-2.5 py-2">
+        <span class="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white ring-1 ring-slate-200"><i data-lucide="${CRIT_ICONS[r.id] || 'circle'}" class="h-3.5 w-3.5 text-indigo-500"></i></span>
+        <div class="min-w-0 flex-1">
+          <div class="flex flex-wrap items-center gap-1.5"><span class="text-xs font-bold text-slate-800">${esc(r.name)}</span>
+            ${r.key ? '<span class="rounded-full bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-amber-700">ключевой</span>' : ''}</div>
+          <p class="text-[11px] leading-snug text-slate-500">${esc(r.description)}</p></div>
+        <div class="shrink-0 text-right leading-tight"><div class="flex items-center justify-end gap-1.5"><span class="h-2 w-2 rounded-full ${SEG_COLORS[i]}"></span><span class="font-heading text-sm font-extrabold text-slate-800">${r.weight_percent}%</span></div>
+          <div class="text-[10px] font-semibold text-slate-400">до ${r.max_score} б.</div></div>
+      </div>`).join('')}</div>`;
+  icons();
+  requestAnimationFrame(() => requestAnimationFrame(() => box.querySelectorAll('[data-w]').forEach(el => el.style.width = el.dataset.w + '%')));
+}
+
+function renderSamples() {
+  const box = $('#samples');
+  if (!cfg()) { box.innerHTML = skeletons(6, 'h-[64px] rounded-xl'); return; }
+  box.innerHTML = cfg().samples.map(s => {
+    const on = s.id === state.sampleId, kz = s.lang === 'kz';
+    return `<button type="button" data-sample="${s.id}" aria-pressed="${on}" title="${esc(s.topic)} · ${s.words} слов"
+      class="focus-ring group rounded-xl border p-2.5 text-left shadow-sm transition hover:shadow-md ${on ? 'border-indigo-500 bg-indigo-50/70 ring-2 ring-indigo-200' : 'border-slate-200 bg-white hover:border-indigo-300'}">
+      <span class="flex items-center gap-1.5">
+        <span class="rounded px-1.5 py-0.5 text-[10px] font-bold ${kz ? 'bg-sky-100 text-sky-700' : 'bg-rose-100 text-rose-700'}">${s.lang.toUpperCase()}</span>
+        <span class="text-slate-300">•</span>
+        <span class="font-heading text-[13px] font-bold ${on ? 'text-indigo-700' : 'text-slate-800'}">${esc(s.short)}</span></span>
+      <span class="mt-1 block truncate text-[11px] text-slate-500">${esc(s.topic)}</span>
+      <span class="mt-0.5 block text-[10px] font-semibold text-slate-400">${s.words} слов</span>
+    </button>`;
+  }).join('');
+}
+
+function renderLeft() { renderTracks(); renderProfiles(); renderRubricPreview(); renderSamples(); }
+
+function radioNav(box, attr, items, getCur, setCur) {
+  box.addEventListener('keydown', e => {
+    if (!cfg() || !['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'].includes(e.key)) return;
+    e.preventDefault();
+    const i = items().findIndex(x => x.id === getCur()), d = (e.key === 'ArrowRight' || e.key === 'ArrowDown') ? 1 : -1;
+    setCur(items()[(i + d + items().length) % items().length].id);
+    box.querySelector(`[${attr}="${getCur()}"]`).focus();
+  });
 }
 $('#tracks').addEventListener('click', e => {
   const b = e.target.closest('[data-track]'); if (!b) return;
-  state.track = b.dataset.track; renderTracks();
+  state.track = b.dataset.track; renderTracks(); renderRubricPreview();
 });
-$('#tracks').addEventListener('keydown', e => {
-  if (!['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'].includes(e.key)) return;
-  e.preventDefault();
-  const i = TRACKS.findIndex(t => t.id === state.track);
-  const d = (e.key === 'ArrowRight' || e.key === 'ArrowDown') ? 1 : -1;
-  state.track = TRACKS[(i + d + TRACKS.length) % TRACKS.length].id; renderTracks();
-  $(`[data-track="${state.track}"]`).focus();
+$('#profiles').addEventListener('click', e => {
+  const b = e.target.closest('[data-profile]'); if (!b) return;
+  state.profile = b.dataset.profile; renderProfiles(); renderRubricPreview();
 });
+radioNav($('#tracks'), 'data-track', () => cfg().formats, () => state.track, v => { state.track = v; renderTracks(); renderRubricPreview(); });
+radioNav($('#profiles'), 'data-profile', () => cfg().profiles, () => state.profile, v => { state.profile = v; renderProfiles(); renderRubricPreview(); });
 
 const essay = $('#essay');
 function updateInputMeta() {
@@ -361,15 +410,23 @@ function updateInputMeta() {
   }
   icons();
 }
-essay.addEventListener('input', updateInputMeta);
-function loadSample(k) {
-  essay.value = SAMPLES[k]; updateInputMeta();
+essay.addEventListener('input', () => {
+  if (state.sampleId) {
+    const s = cfg() && cfg().samples.find(x => x.id === state.sampleId);
+    if (!s || s.text !== essay.value) { state.sampleId = null; renderSamples(); }
+  }
+  updateInputMeta();
+});
+function loadSample(id) {
+  const s = cfg() && cfg().samples.find(x => x.id === id); if (!s) return;
+  state.sampleId = s.id; state.track = s.exam_type; state.profile = s.profile;
+  essay.value = s.text; essay.scrollTop = 0;
+  renderLeft(); updateInputMeta();
   essay.classList.add('ring-4', 'ring-indigo-100', 'border-indigo-400');
   setTimeout(() => essay.classList.remove('ring-4', 'ring-indigo-100', 'border-indigo-400'), 600);
 }
-$('#loadKz').addEventListener('click', () => loadSample('kz'));
-$('#loadRu').addEventListener('click', () => loadSample('ru'));
-$('#clearBtn').addEventListener('click', () => { essay.value = ''; updateInputMeta(); essay.focus(); });
+$('#samples').addEventListener('click', e => { const b = e.target.closest('[data-sample]'); if (b) loadSample(b.dataset.sample); });
+$('#clearBtn').addEventListener('click', () => { essay.value = ''; state.sampleId = null; renderSamples(); updateInputMeta(); essay.focus(); });
 
 /* ===================================================================
    Toasts
@@ -425,7 +482,7 @@ async function evaluate() {
   try {
     const res = await fetch('/v1/evaluate', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, exam_type: state.track })
+      body: JSON.stringify({ text, exam_type: state.track, subject_profile: state.profile })
     });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const data = await res.json();
@@ -496,7 +553,7 @@ function setTab(id) {
 const CIRC = 2 * Math.PI * 52;
 const total = () => state.scores.reduce((a, b) => a + b, 0);
 const gradeLabel = p => p >= 85 ? ['Отлично', 'text-emerald-600'] : p >= 70 ? ['Хорошо', 'text-emerald-600'] : p >= 50 ? ['Удовлетворительно', 'text-amber-600'] : ['Требует доработки', 'text-rose-600'];
-const scoreColor = s => s >= 8 ? 'bg-emerald-500' : s >= 6 ? 'bg-indigo-500' : s >= 4 ? 'bg-amber-500' : 'bg-rose-500';
+const scoreColor = (s, max) => { const r = s / max; return r >= 0.8 ? 'bg-emerald-500' : r >= 0.6 ? 'bg-indigo-500' : r >= 0.4 ? 'bg-amber-500' : 'bg-rose-500'; };
 
 function renderEvalTab(body) {
   const d = state.data, o = d.originality;
@@ -525,9 +582,10 @@ function renderEvalTab(body) {
         <div class="flex flex-wrap items-center gap-2">
           <span class="inline-flex items-center gap-1.5 rounded-full ${langCls} px-2.5 py-1 text-xs font-bold"><i data-lucide="languages" class="h-3.5 w-3.5"></i>${langName}</span>
           <span class="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600">${esc(track)}</span>
+          <span class="inline-flex items-center gap-1.5 rounded-full bg-violet-50 px-2.5 py-1 text-xs font-semibold text-violet-700 ring-1 ring-violet-200"><i data-lucide="${((cfg() && cfg().profiles.find(p => p.id === d.subject_profile)) || {}).icon || 'book-open'}" class="h-3.5 w-3.5"></i>${esc(d.subject_profile_label)}</span>
           <span class="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-500">уверенность ${Math.round(d.language_detection.confidence * 100)}%</span>
         </div>
-        <div class="flex items-baseline gap-2">
+        <div class="flex flex-wrap items-baseline gap-x-2">
           <span id="gradeLabel" class="font-heading text-xl font-bold"></span>
           <span id="percentLabel" class="text-sm font-semibold text-slate-400"></span>
         </div>
@@ -571,14 +629,17 @@ function renderEvalTab(body) {
           <div class="min-w-0 flex-1">
             <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5">
               <span class="text-sm font-bold text-slate-800">${esc(c.name)}</span>
+              <span class="rounded-full bg-violet-50 px-2 py-0.5 text-[10px] font-bold text-violet-700 ring-1 ring-violet-200">вес ${c.weight_percent}%</span>
+              ${c.key ? '<span class="rounded-full bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-amber-700">ключевой</span>' : ''}
               <span class="ai-chip teacher-only inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-500">AI: ${c.score}</span>
             </div>
-            <p class="mt-0.5 text-xs leading-snug text-slate-500">${esc(c.comment)}</p>
-            <div class="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100"><div class="row-bar bar-fill-fast h-full w-0 rounded-full ${scoreColor(c.score)}"></div></div>
+            <p class="mt-0.5 text-[11px] leading-snug text-slate-400">${esc(c.description)}</p>
+            <p class="mt-1 text-xs leading-snug text-slate-600">${esc(c.comment)}</p>
+            <div class="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100"><div class="row-bar bar-fill-fast h-full w-0 rounded-full ${scoreColor(c.score, c.max_score)}"></div></div>
           </div>
           <div class="flex shrink-0 items-center gap-1.5">
             <button type="button" data-step="-1" aria-label="Уменьшить балл: ${esc(c.name)}" class="teacher-only focus-ring flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 shadow-sm transition hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600 active:scale-90 disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:border-slate-200 disabled:hover:bg-white disabled:hover:text-slate-600"><i data-lucide="minus" class="h-4 w-4"></i></button>
-            <div class="w-14 text-center font-heading"><span class="row-score text-xl font-extrabold text-slate-800">${c.score}</span><span class="text-xs font-bold text-slate-400">/10</span></div>
+            <div class="w-[3.75rem] text-center font-heading"><span class="row-score text-xl font-extrabold text-slate-800">${c.score}</span><span class="text-xs font-bold text-slate-400">/${c.max_score}</span></div>
             <button type="button" data-step="1" aria-label="Увеличить балл: ${esc(c.name)}" class="teacher-only focus-ring flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 shadow-sm transition hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-600 active:scale-90 disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:border-slate-200 disabled:hover:bg-white disabled:hover:text-slate-600"><i data-lucide="plus" class="h-4 w-4"></i></button>
           </div>
         </div>`).join('')}
@@ -599,7 +660,7 @@ function renderEvalTab(body) {
       ${d.errors.length ? `<div class="mt-4 space-y-2">${d.errors.map(errorCard).join('')}</div>` : `<div class="mt-4 flex items-center gap-2 rounded-xl bg-emerald-50 p-3 text-sm font-semibold text-emerald-700"><i data-lucide="check-circle-2" class="h-4 w-4"></i> Ошибок не найдено</div>`}
       <div class="mt-4 grid gap-4 sm:grid-cols-2">
         <div><div class="mb-1.5 text-xs font-bold uppercase tracking-wide text-emerald-600">Сильные стороны</div><ul class="space-y-1.5 text-sm text-slate-600">${d.feedback.strengths.map(s => `<li class="flex gap-2"><i data-lucide="check" class="mt-0.5 h-4 w-4 shrink-0 text-emerald-500"></i>${esc(s)}</li>`).join('')}</ul></div>
-        <div><div class="mb-1.5 text-xs font-bold uppercase tracking-wide text-indigo-600">Рекомендации</div><ul class="space-y-1.5 text-sm text-slate-600">${d.feedback.recommendations.map(s => `<li class="flex gap-2"><i data-lucide="arrow-right" class="mt-0.5 h-4 w-4 shrink-0 text-indigo-500"></i>${esc(s)}</li>`).join('')}</ul></div>
+        <div><div class="mb-1.5 text-xs font-bold uppercase tracking-wide text-indigo-600">Рекомендации ученику</div><ul class="space-y-1.5 text-sm text-slate-600">${d.feedback.recommendations.map(s => `<li class="flex gap-2"><i data-lucide="arrow-right" class="mt-0.5 h-4 w-4 shrink-0 text-indigo-500"></i>${esc(s)}</li>`).join('')}</ul></div>
       </div>
     </div>
 
@@ -629,7 +690,7 @@ function renderEvalTab(body) {
   body.querySelectorAll('.rubric-row').forEach(row => {
     row.querySelectorAll('[data-step]').forEach(btn => btn.addEventListener('click', () => {
       const i = +row.dataset.i, v = state.scores[i] + +btn.dataset.step;
-      if (v < 0 || v > 10) return;
+      if (v < 0 || v > state.data.rubric.criteria[i].max_score) return;
       state.scores[i] = v; markDirty(); refreshScores();
     }));
   });
@@ -691,17 +752,17 @@ function animateNumber(el, to, ms = 700) {
 function refreshScores(initial = false) {
   const d = state.data, max = d.rubric.max_score, t = total(), pct = Math.round(t / max * 100);
   document.querySelectorAll('.rubric-row').forEach(row => {
-    const i = +row.dataset.i, s = state.scores[i], changed = s !== state.aiScores[i];
+    const i = +row.dataset.i, s = state.scores[i], cmax = d.rubric.criteria[i].max_score, changed = s !== state.aiScores[i];
     row.querySelector('.row-score').textContent = s;
     const bar = row.querySelector('.row-bar');
-    bar.style.width = s * 10 + '%';
-    bar.className = `row-bar bar-fill-fast h-full rounded-full ${scoreColor(s)}`;
+    bar.style.width = (s / cmax * 100) + '%';
+    bar.className = `row-bar bar-fill-fast h-full rounded-full ${scoreColor(s, cmax)}`;
     row.classList.toggle('bg-indigo-50/70', changed);
     row.classList.toggle('ring-1', changed); row.classList.toggle('ring-indigo-200', changed);
     row.querySelector('.ai-chip').className = `ai-chip teacher-only ${changed ? 'inline-flex bg-indigo-100 text-indigo-700' : 'inline-flex bg-slate-100 text-slate-500'} rounded-full px-2 py-0.5 text-[10px] font-bold`;
     row.querySelector('.ai-chip').textContent = changed ? `AI: ${state.aiScores[i]} → ${s}` : `AI: ${state.aiScores[i]}`;
     row.querySelector('[data-step="-1"]').disabled = s <= 0;
-    row.querySelector('[data-step="1"]').disabled = s >= 10;
+    row.querySelector('[data-step="1"]').disabled = s >= cmax;
   });
   animateNumber($('#totalNum'), t, initial ? 900 : 350);
   animateNumber($('#totalInline'), t, initial ? 900 : 350);
@@ -777,7 +838,7 @@ function renderJsonTab(body) {
       <button type="button" id="copyJson" class="focus-ring flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 shadow-sm transition hover:border-indigo-300 hover:text-indigo-700"><i data-lucide="copy" class="h-3.5 w-3.5"></i> Копировать</button>
     </div>
     <div class="grid gap-0 border-b border-slate-100 bg-slate-50/60 px-5 py-3 text-xs sm:grid-cols-2">
-      <div><span class="font-semibold text-slate-500">Request</span> <code class="ml-1 font-mono text-slate-700">{"text": "…", "exam_type": "${esc(state.data.exam_type)}"}</code></div>
+      <div><span class="font-semibold text-slate-500">Request</span> <code class="ml-1 font-mono text-slate-700">{"text": "…", "exam_type": "${esc(state.data.exam_type)}", "subject_profile": "${esc(state.data.subject_profile)}"}</code></div>
       <div class="sm:text-right"><span class="font-semibold text-slate-500">Content-Type</span> <code class="ml-1 font-mono text-slate-700">application/json</code></div>
     </div>
     <pre class="max-h-[640px] overflow-auto p-5 font-mono text-[12.5px] leading-6 text-slate-700">${highlightJSON(payload)}</pre>
@@ -858,9 +919,21 @@ document.addEventListener('focusin', clampTip);
 /* ===================================================================
    Init
    =================================================================== */
-renderTracks();
+renderLeft();
 updateInputMeta();
 icons();
+(async function loadConfig() {
+  try {
+    const r = await fetch('/v1/config');
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    state.config = await r.json();
+    renderLeft();
+  } catch (err) {
+    console.error(err);
+    $('#samples').innerHTML = '<div class="col-span-full rounded-xl bg-rose-50 p-3 text-xs font-semibold text-rose-700">Библиотека примеров недоступна: не удалось загрузить /v1/config</div>';
+    toast('Не удалось загрузить конфигурацию (/v1/config). Запустите приложение через FastAPI.', 'error');
+  }
+})();
 </script>
 </body>
 </html>
